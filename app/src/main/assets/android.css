@@ -189,3 +189,17 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .sheet-catalog-entry p { margin: 0; }
 .sheet-catalog-entry button { grid-column: 2; grid-row: 1 / span 2; }
 #catalog-more { margin-top: 12px; }
+
+.sheet-body .inventory-location {
+  margin-block: 12px;
+  padding: 0 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.inventory-location > summary { cursor: pointer; }
+.sheet-body .inventory-item { padding: 10px 0; }
+.inventory-item > p { margin: 4px 0 0; }
+.inventory-item details { border: 0; padding: 0; }
+.inventory-item details button { margin-bottom: 6px; }
+.inventory-warning { color: #ffbaad; }
+.inventory-location-note { display: block; font-size: .875rem; }

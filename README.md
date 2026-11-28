@@ -23,3 +23,16 @@ For each published build, use a higher Android version code and retain the signi
 key used for the previous build. Publish `character-creator-<versionCode>.apk`
 and `update.json` together on the `android-builds` branch. The JSON
 contains `versionCode`, `versionName`, and the lowercase APK `sha256` digest.
+
+## Inventory storage
+
+In a character sheet's **Inventory**, open an item's **Manage** menu to move it,
+set its body placement, or register it as a bag. A bag can have an optional
+weight limit. Known item weights count toward that limit, with unweighed items
+flagged separately. Ordinary carried bags add the weight of their contents
+to the character's carried weight. A Bag of Holding counts at its fixed weight.
+
+Use **Add off-person storage** for a cart, vehicle, or chest. Its contents stay
+on the sheet, outside the character's carried weight. Move items between storage
+and **On your person** as needed. Registered bags can move to off-person storage
+with their contents.

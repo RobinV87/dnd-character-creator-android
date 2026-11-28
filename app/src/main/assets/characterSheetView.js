@@ -1,4 +1,5 @@
 import { xpTrack } from './dndXp.js';
+import { showInventory } from './inventoryStorage.js';
 
 const abilities = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
 const signed = value => value >= 0 ? '+' + value : String(value);
@@ -38,7 +39,6 @@ function sheetData(record) {
       temp: integer(inventory.hp?.temp)
     },
     slots: inventory.spellSlots ?? [],
-    items: inventory.items ?? [],
     spells: inventory.spells ?? [],
     journal: record.journal ?? []
   };
@@ -46,6 +46,7 @@ function sheetData(record) {
 
 export function openCharacterSheet(dialog, read, update) {
   let section = 'Overview';
+  const expandedLocations = new Set(['']);
   const sections = ['Overview', 'Combat', 'Inventory', 'Spellbook', 'Journal'];
   dialog.innerHTML = `
     <header><div><p class="muted">Character sheet</p><h2 id="sheet-title"></h2></div>
@@ -177,7 +178,7 @@ export function openCharacterSheet(dialog, read, update) {
 
   function render(resetScroll = false) {
     const record = read();
-    const { profile, hp, slots, items, spells, journal } = sheetData(record);
+    const { profile, hp, slots, spells, journal } = sheetData(record);
     const previousScroll = body.scrollTop;
     const previousNavScroll = nav.scrollLeft;
     nav.innerHTML = sections.map(name => `<button type="button" data-section="${name}"
@@ -276,32 +277,7 @@ export function openCharacterSheet(dialog, read, update) {
         });
       });
     } else if (section === 'Inventory') {
-      body.innerHTML = `<h3>Equipment</h3><button type="button" id="sheet-browse">Browse items</button>
-        <p class="muted">${Object.entries(record.inventory.currency ?? {}).map(([coin, amount]) => `${escape(amount)} ${escape(coin)}`).join(' · ')}</p>
-        ${items.map((item, index) => `<article><strong>${escape(item.name)} × ${escape(item.quantity ?? 1)}</strong>
-          ${item.description ? `<p class="muted">${escape(item.description)}</p>` : ''}
-          <button type="button" data-item="${index}">${item.equipped ? 'Unequip' : 'Equip'}</button>
-          <button type="button" data-remove-item="${index}">Remove</button></article>`).join('') || '<p>No items yet.</p>'}
-        <form id="sheet-item"><h3>Add a custom item</h3><label>Item name<input name="name" maxlength="100" required></label>
-          <label>Quantity<input type="number" name="quantity" min="1" value="1" inputmode="numeric" required></label>
-          <button>Add item</button></form>`;
-      body.querySelector('#sheet-browse').onclick = () => openCatalog('item');
-      submit('#sheet-item', data => change(row => {
-        const name = data.get('name').trim();
-        if (name) (row.inventory.items ??= []).push({ name, quantity: integer(data.get('quantity'), 1) });
-      }));
-      body.querySelectorAll('[data-item]').forEach(button => {
-        button.onclick = () => change(row => {
-          const item = row.inventory.items[Number(button.dataset.item)];
-          item.equipped = !item.equipped;
-        });
-      });
-      body.querySelectorAll('[data-remove-item]').forEach(button => {
-        button.onclick = () => {
-          const index = Number(button.dataset.removeItem);
-          if (confirm(`Remove ${items[index].name}?`)) change(row => row.inventory.items.splice(index, 1));
-        };
-      });
+      showInventory(body, record, change, () => openCatalog('item'), expandedLocations);
     } else if (section === 'Spellbook') {
       body.innerHTML = `<h3>Known spells</h3><button type="button" id="sheet-browse">Browse spells</button>${spells.map(spell => `<details>
         <summary>${escape(spell.name)} · ${Number(spell.level) === 0 ? 'Cantrip' : `Level ${escape(spell.level)}`}</summary>
