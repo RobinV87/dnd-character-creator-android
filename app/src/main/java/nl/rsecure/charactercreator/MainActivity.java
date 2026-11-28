@@ -3,6 +3,11 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.net.Uri;
 import android.webkit.WebView;
+import android.webkit.WebChromeClient;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import android.webkit.WebViewClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -14,7 +19,17 @@ public class MainActivity extends Activity {
  private WebView web;
  private AndroidUpdates updates;
  @Override public void onCreate(Bundle state) { super.onCreate(state);
-  web = new WebView(this); web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true);
+  WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+  web = new WebView(this);
+  web.setBackgroundColor(0xff111820);
+  ViewCompat.setOnApplyWindowInsetsListener(web, (view, insets) -> {
+   Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+       | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+   view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+   return WindowInsetsCompat.CONSUMED;
+  });
+  web.setWebChromeClient(new WebChromeClient());
+  web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true);
   web.getSettings().setAllowFileAccess(false);
   web.getSettings().setAllowContentAccess(false);
   updates = new AndroidUpdates(this);
@@ -30,7 +45,9 @@ public class MainActivity extends Activity {
    }
    @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return !isAppUrl(request.getUrl()); }
   });
-  setContentView(web); web.loadUrl("https://app.local/index.html");
+  setContentView(web);
+  ViewCompat.requestApplyInsets(web);
+  web.loadUrl("https://app.local/index.html");
  }
  private static boolean isAppUrl(Uri url) {
   return "https".equals(url.getScheme()) && "app.local".equals(url.getHost())
@@ -41,5 +58,13 @@ public class MainActivity extends Activity {
   super.onActivityResult(requestCode, resultCode, data);
   updates.onActivityResult(requestCode);
  }
- @Override public void onBackPressed() { web.evaluateJavascript("document.querySelector('dialog[open]')?.close()", null); }
+ @Override public void onBackPressed() {
+  web.evaluateJavascript(
+      "(() => { const dialog = document.querySelector('dialog[open]');"
+      + " if (!dialog) return false;"
+      + " const close = dialog.querySelector('#cc-close');"
+      + " const previous = dialog.querySelector('#cc-back');"
+      + " (previous || close)?.click(); return true; })()",
+      handled -> { if ("false".equals(handled)) super.onBackPressed(); });
+ }
 }

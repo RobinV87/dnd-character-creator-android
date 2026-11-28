@@ -21,14 +21,18 @@ window.localApi = async (url, method, body) => {
 function render() {
  const root = document.querySelector('#characters'); root.replaceChildren();
  const all = read();
- if (!Object.keys(all).length) { root.textContent = 'No characters yet.'; return; }
+ if (!Object.keys(all).length) { const empty = document.createElement('p');
+  empty.className = 'empty-state';
+  empty.textContent = 'Create a character to get started.';
+  root.append(empty); return; }
  for (const [slug, data] of Object.entries(all)) {
   const card = document.createElement('section'); card.className='card';
   const title=document.createElement('h2'); title.textContent=data.character.name; card.append(title);
   const summary=document.createElement('p'); summary.textContent=[data.character.race, data.character.class, 'Level ' + data.character.level].filter(Boolean).join(' · '); card.append(summary);
-  const view=document.createElement('button'); view.textContent='View details'; view.onclick=()=>{ const pre=card.querySelector('pre'); if(pre){pre.remove();return} const el=document.createElement('pre'); el.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere'; el.textContent=JSON.stringify(data,null,2); card.append(el); }; card.append(view);
-  const share=document.createElement('button'); share.textContent='Share JSON'; share.onclick=()=>AndroidShare.share(JSON.stringify(data,null,2)); card.append(share);
-  const del=document.createElement('button'); del.textContent='Delete'; del.onclick=()=>{if(confirm('Delete ' + data.character.name + '?')){const current=read();delete current[slug];write(current);render()}}; card.append(del); root.append(card);
+  const actions = document.createElement('div'); actions.className = 'card-actions'; card.append(actions);
+  const view=document.createElement('button'); view.className='text-button'; view.textContent='Details'; view.onclick=()=>{ const pre=card.querySelector('pre'); if(pre){pre.remove();return} const el=document.createElement('pre'); el.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere'; el.textContent=JSON.stringify(data,null,2); card.append(el); }; actions.append(view);
+  const share=document.createElement('button'); share.className='text-button'; share.textContent='Share'; share.onclick=()=>AndroidShare.share(JSON.stringify(data,null,2)); actions.append(share);
+  const del=document.createElement('button'); del.className='text-button'; del.textContent='Delete'; del.onclick=()=>{if(confirm('Delete ' + data.character.name + '?')){const current=read();delete current[slug];write(current);render()}}; actions.append(del); root.append(card);
  }
 }
 document.querySelector('#create').onclick=async()=>{try{await openCharacterCreator({name:'Player',isAdmin:false,campaignIds:[],onCreated:render})}catch(e){document.querySelector('#notice').textContent=e.message}};

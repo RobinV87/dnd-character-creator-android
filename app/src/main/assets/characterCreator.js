@@ -26,10 +26,6 @@ function getDialog() {
       const d = document.createElement("dialog");
       d.id = "character-creator-dialog";
       d.setAttribute('aria-labelledby', 'cc-title');
-      const css = document.createElement('link');
-      css.rel = 'stylesheet';
-      css.href = '/characterCreator.css';
-      document.head.append(css);
       document.body.append(d);
       return d;
     })())
@@ -429,40 +425,72 @@ export async function openCharacterCreator(viewer) {
     return [...byName.values()];
   }
 
+  let renderedStep = -1;
+  const stepTitles = {
+    basics: "Basics",
+    race: "Species",
+    class: "Class",
+    spells: "Spells",
+    background: "Background",
+    equipment: "Equipment",
+    review: "Review character",
+  };
+
   function render() {
-    // A native <dialog> paints in the browser's top layer, above everything
-    // else in the document — including the page's own #notice toast — so
-    // validation errors get their own line inside the dialog instead of
-    // relying on notify(), which would silently update an element the user
-    // can't see while the modal is open.
     const stepsList = STEPS();
-    const chapters = {
-      basics: ['A legend begins with you.', 'Give your hero a name and shape their strengths.'],
-      race: ['Discover your origins.', 'Choose the heritage and traits that make you unique.'],
-      class: ['Choose your calling.', 'Steel, stealth, or spellcraft. Decide how you face the world.'],
-      spells: ['Make a little magic.', 'Build your repertoire of cantrips and spells.'],
-      background: ['Every hero has a past.', 'Choose the life you led before adventure found you.'],
-      equipment: ['Prepare for the unknown.', 'Choose the gear you will carry into your first adventure.'],
-      review: ['Meet your next legend.', 'Review your choices before bringing your character to life.'],
+    const changedStep = renderedStep !== step;
+    const scrollTop = changedStep ? 0 : (dialog.querySelector('.cc-workspace')?.scrollTop || 0);
+    renderedStep = step;
+    dialog.innerHTML = `
+      <header class="cc-banner">
+        <div>
+          <p>Step ${step + 1} of ${stepsList.length}</p>
+          <h2 id="cc-title" tabindex="-1">${stepTitles[stepsList[step]]}</h2>
+        </div>
+        <button type="button" id="cc-close" aria-label="Close character creator">×</button>
+      </header>
+      <progress class="cc-progress" aria-label="Character creation progress"
+        max="${stepsList.length}" value="${step + 1}"></progress>
+      <div class="cc-workspace">
+        <div class="cc-editor">
+          <form id="cc-form">${renderStep(stepsList)}</form>
+        </div>
+      </div>
+      <footer class="cc-footer">
+        <p id="cc-error" role="alert"></p>
+        <div class="cc-actions">
+          ${step > 0 ? btn("Back", "cc-back") : ''}
+          ${step < stepsList.length - 1
+            ? '<button class="primary" id="cc-next">Continue</button>'
+            : '<button class="primary" id="cc-create">Save character</button>'}
+        </div>
+      </footer>`;
+
+    dialog.querySelector('#cc-form').onsubmit = (event) => {
+      event.preventDefault();
+      dialog.querySelector('#cc-next, #cc-create')?.click();
     };
-    const chapter = chapters[stepsList[step]];
-    dialog.innerHTML = `<header class="cc-banner"><div><span class="cc-kicker">THE BASEMENT / CHARACTER FORGE</span><h2 id="cc-title">${chapter[0]}</h2><p>${chapter[1]}</p></div>${btn("Close ✕", "cc-close", "quiet")}</header><ol class="cc-steps" aria-label="Character creation progress">${stepsList.map((s, i) => `<li class="${i === step ? 'current' : i < step ? 'complete' : ''}" ${i === step ? 'aria-current="step"' : ''}><span>${i < step ? '✓' : String(i+1).padStart(2,'0')}</span>${esc(s)}</li>`).join('')}</ol><div class="cc-workspace"><aside class="cc-dossier"><span class="cc-kicker">YOUR CHARACTER</span><div class="cc-sigil" aria-hidden="true">◇</div><h3 id="cc-draft-name">${esc(draft.name || 'An unwritten legend')}</h3><dl><dt>Heritage</dt><dd>${esc(race()?.name || 'Awaiting your choice')}</dd><dt>Calling</dt><dd>${esc(classEntries().map(c=>c.classData.name).join(' / ') || 'Awaiting your choice')}</dd><dt>Background</dt><dd>${esc(background()?.name || 'Awaiting your choice')}</dd></dl><p class="cc-dossier-note">Your story. Your choices.<br>A whole world ahead.</p></aside><div class="cc-editor"><div class="cc-section-label"><span>${esc(stepsList[step])}</span><span>STEP ${step+1} / ${stepsList.length}</span></div><form id="cc-form">${renderStep(stepsList)}</form><p id="cc-error" class="danger" role="alert"></p></div></div><footer class="cc-footer">${step > 0 ? btn("← Back", "cc-back") : '<span class="cc-kicker">BUILD YOUR STORY</span>'}${step < stepsList.length - 1 ? `<button class="primary" id="cc-next">Continue to ${esc(stepsList[step+1])} →</button>` : `<button class="primary" id="cc-create">Bring your character to life →</button>`}</footer>`;
-    dialog.querySelector('#cc-form').onsubmit = (event) => { event.preventDefault(); dialog.querySelector('#cc-next, #cc-create')?.click(); };
     if (!dialog.open) dialog.showModal();
     bindStep(stepsList);
-    document.querySelector("#cc-close").onclick = () => dialog.close();
-    document.querySelector("#cc-back")?.addEventListener("click", () => {
+    dialog.querySelector('.cc-workspace').scrollTop = scrollTop;
+    if (changedStep) dialog.querySelector('#cc-title').focus({ preventScroll: true });
+
+    dialog.querySelector('#cc-close').onclick = () => dialog.close();
+    dialog.querySelector('#cc-back')?.addEventListener('click', () => {
       step--;
       render();
     });
-    document.querySelector("#cc-next")?.addEventListener("click", () => {
-      const err = validateStep(stepsList);
-      if (err) return (document.querySelector("#cc-error").textContent = err);
+    dialog.querySelector('#cc-next')?.addEventListener('click', () => {
+      const error = validateStep(stepsList);
+      if (error) {
+        dialog.querySelector('#cc-error').textContent = error;
+        return;
+      }
       step++;
       render();
     });
-    document.querySelector("#cc-create")?.addEventListener("click", () =>
-      create().catch((e) => (document.querySelector("#cc-error").textContent = e.message)),
+    dialog.querySelector('#cc-create')?.addEventListener('click', () =>
+      create().catch((error) => (dialog.querySelector('#cc-error').textContent = error.message)),
     );
   }
 
@@ -564,7 +592,7 @@ export async function openCharacterCreator(viewer) {
     const cantrips = eligible((s) => s.level === 0);
     const known = eligible((s) => s.level >= 1 && s.level <= info.maxSlotLevel);
     const checklist = (list, picks, name, cap) =>
-      `<div class="spellsearch"><input type="search" placeholder="Filter by name…" data-filter-for="${name}"></div><div class="grid two" data-checklist="${name}" style="max-height:220px;overflow:auto">${list
+      `<div class="spellsearch"><input type="search" aria-label="Filter spells by name" placeholder="Filter by name…" data-filter-for="${name}"></div><div class="grid two" data-checklist="${name}">${list
         .map(
           (s) =>
             `<label style="display:flex;gap:6px;align-items:baseline;width:auto" data-spell-name="${esc(s.name.toLowerCase())}"><input type="checkbox" name="${name}" value="${esc(s.name)}" ${picks.includes(s.name) ? "checked" : ""}> <span>${esc(s.name)} <small class="muted">(${s.level === 0 ? "cantrip" : "lvl " + s.level})</small></span></label>`,
@@ -599,7 +627,7 @@ export async function openCharacterCreator(viewer) {
                 : `<p class="muted">Roll six sets of 4d6, drop the lowest die each time, then assign the totals below.</p>`
             }</div>`
           : `<p class="muted spacer">Assign each of these six scores to an ability once.</p>`
-      }<div class="grid" style="grid-template-columns:repeat(3,1fr)">${ABILS.map((a) => {
+      }<div class="grid cc-abilities">${ABILS.map((a) => {
         const selected = draft.scoreAssignedIdx[a];
         const options = pool
           .map((v, i) => ({ v, i }))
@@ -686,7 +714,7 @@ export async function openCharacterCreator(viewer) {
   function bindStep(stepsList) {
     const name = stepsList[step];
     if (name === "basics") {
-      dialog.querySelector('[name="name"]').oninput = (e) => { draft.name = e.target.value; dialog.querySelector('#cc-draft-name').textContent = draft.name || 'An unwritten legend'; };
+      dialog.querySelector('[name="name"]').oninput = (e) => { draft.name = e.target.value; };
       const playerSel = dialog.querySelector('[name="player"]');
       if (playerSel) playerSel.onchange = (e) => (draft.player = e.target.value);
       dialog.querySelectorAll('[name="scoremethod"]').forEach(
