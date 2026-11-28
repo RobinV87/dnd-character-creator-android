@@ -203,3 +203,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .inventory-item details button { margin-bottom: 6px; }
 .inventory-warning { color: #ffbaad; }
 .inventory-location-note { display: block; font-size: .875rem; }
+
+.inventory-item .inventory-bag-contents {
+  margin: 4px 0 0 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+.inventory-bag-contents > summary { cursor: pointer; color: var(--accent); }

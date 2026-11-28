@@ -3,6 +3,14 @@ const bagDefaults = {
   'backpack': { capacity: 30, weight: 5 },
   'pouch': { capacity: 6, weight: 1 },
   'sack': { capacity: 30, weight: 0.5 },
+  "burglar's pack": { capacity: 30 },
+  "diplomat's pack": { capacity: 30 },
+  "druid's pack": { capacity: 30 },
+  "dungeoneer's pack": { capacity: 30 },
+  "entertainer's pack": { capacity: 30 },
+  "explorer's pack": { capacity: 30 },
+  "priest's pack": { capacity: 30 },
+  "scholar's pack": { capacity: 30 },
   'bag of holding': { capacity: 500, weight: 15, fixedWeight: true }
 };
 const placements = ['Carried loose', 'Main hand', 'Off hand', 'Both hands', 'Back',
@@ -15,9 +23,47 @@ const format = weight => weight.toLocaleString(undefined, { maximumFractionDigit
 const knownWeight = value => value != null && value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0;
 const option = (value, label, selected) =>
   `<option value="${escape(value)}"${value === selected ? ' selected' : ''}>${escape(label)}</option>`;
-const bagPreset = item => Object.hasOwn(bagDefaults, item.name.trim().toLowerCase())
-  ? bagDefaults[item.name.trim().toLowerCase()] : {};
+function bagPreset(item) {
+  const name = String(item.name ?? '').trim().toLowerCase().replace(/’/g, "'");
+  return Object.hasOwn(bagDefaults, name) ? bagDefaults[name] : null;
+}
 const newStorageId = () => crypto.randomUUID();
+
+function registerBag(inventory, item, capacity, preset) {
+  const id = newStorageId();
+  const weight = preset?.weight != null && (preset.fixedWeight || !knownWeight(item.weight) || Number(item.weight) === 0)
+    ? preset.weight : item.weight;
+  if ((item.quantity ?? 1) > 1) {
+    item.quantity--;
+    item.bagAutoDisabled = true;
+    item = { ...item, quantity: 1 };
+    inventory.items.push(item);
+  }
+  delete item.bagAutoDisabled;
+  item.bagId = id;
+  if (knownWeight(weight)) item.weight = weight;
+  (inventory.storage ??= []).push({
+    id, kind: 'bag', name: item.name, capacity, fixedWeight: preset?.fixedWeight === true
+  });
+  return id;
+}
+
+export function registerKnownBags(inventory) {
+  const bagIds = new Set((inventory.storage ?? []).filter(location => location.kind === 'bag').map(location => location.id));
+  let changed = false;
+  for (const item of [...(inventory.items ?? [])]) {
+    const preset = bagPreset(item);
+    if (!preset || item.bagId || item.bagAutoDisabled || bagIds.has(item.locationId)) continue;
+    const quantity = item.quantity ?? 1;
+    // Avoid expanding an arbitrarily large stack into thousands of records.
+    const individualBags = Number.isSafeInteger(quantity) && quantity <= 100 ? quantity : 1;
+    for (let count = 0; count < individualBags; count++) {
+      registerBag(inventory, item, preset.capacity, preset);
+      changed = true;
+    }
+  }
+  return changed;
+}
 
 function inventoryView(inventory) {
   const items = inventory.items ?? [];
@@ -103,23 +149,28 @@ export function showInventory(body, record, change, openCatalog, expandedLocatio
           ${placements.map((placement, i) => option(i ? placement : '', placement, item.placement ?? '')).join('')}
           </select></label><button>Set placement</button></form>
           <button type="button" data-equip="${index}">${item.equipped ? 'Unequip' : 'Equip'}</button>` : ''}
-        ${!bag && (onPerson || inExternal) ? `<details><summary>Use as a bag</summary><form data-bag="${index}">
-          <label>Capacity in lb (optional)<input type="number" name="capacity" inputmode="decimal" min="0" step="any" value="${escape(preset.capacity ?? '')}"></label>
+        ${!bag && view.byId.get(location)?.kind !== 'bag' ? `<details><summary>Use as a bag</summary><form data-bag="${index}">
+          <label>Capacity in lb (optional)<input type="number" name="capacity" inputmode="decimal" min="0" step="any" value="${escape(preset?.capacity ?? '')}"></label>
           <button>Register bag</button></form></details>` : ''}
         ${bag ? `<button type="button" data-empty-bag="${index}">Remove bag setup</button>` : ''}
         <button type="button" data-remove-item="${index}">Remove item</button>
-      </details></article>`;
+      </details>
+      ${bag ? bagContents(bag, inExternal) : ''}</article>`;
+  }
+
+  function bagContents(bag, inExternal) {
+    const rows = view.rows.get(bag.id);
+    return `<details class="inventory-bag-contents" data-location="${escape(bag.id)}"${expandedLocations.has(bag.id) ? ' open' : ''}>
+      <summary>Contents · ${rows.length} ${rows.length === 1 ? 'entry' : 'entries'} · ${escape(weightText(weightOf(rows), bag.capacity))}</summary>
+      ${rows.map(({ item, index }) => itemMarkup(item, index, false, inExternal)).join('') || '<p class="muted">Empty.</p>'}
+    </details>`;
   }
 
   function locationMarkup(location) {
     const id = location?.id ?? person;
     const rows = view.rows.get(id);
-    const external = location && location.kind !== 'bag';
-    const parent = location?.kind === 'bag' ? view.items.find(item => item.bagId === id) : null;
-    const storedAt = parent && view.byId.get(view.locationOf(parent));
-    const description = external ? 'Off-person storage' : location
-      ? [storedAt ? `Stored in ${storedAt.name}` : 'Carried bag', weightText(weightOf(rows), location.capacity)].join(' · ')
-      : `Carried weight ${weightText(carried, capacity)}`;
+    const external = Boolean(location);
+    const description = external ? 'Off-person storage' : `Carried weight ${weightText(carried, capacity)}`;
     return `<details class="inventory-location" data-location="${escape(id)}"${expandedLocations.has(id) ? ' open' : ''}>
       <summary><strong>${escape(location?.name ?? 'On your person')}</strong> · ${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}
       <span class="inventory-location-note muted">${escape(description)}</span></summary>
@@ -131,7 +182,7 @@ export function showInventory(body, record, change, openCatalog, expandedLocatio
 
   body.innerHTML = `<h3>Equipment</h3><button type="button" id="sheet-browse">Browse items</button>
     ${coinLine ? `<p class="muted">${coinLine}</p>` : ''}
-    ${locationMarkup(null)}${view.storage.map(locationMarkup).join('')}
+    ${locationMarkup(null)}${view.storage.filter(location => location.kind !== 'bag').map(locationMarkup).join('')}
     <details class="inventory-location"><summary>Add off-person storage</summary>
       <form id="register-storage"><label>Storage name<input name="name" maxlength="80" placeholder="Safe house chest" required></label>
         <label>Type<select name="kind"><option value="chest">Chest</option><option value="vehicle">Cart or vehicle</option><option value="cache">Other storage</option></select></label>
@@ -178,6 +229,8 @@ export function showInventory(body, record, change, openCatalog, expandedLocatio
     const destination = data.get('destination');
     moveItem(inventory, Number(dataset.move), destination);
     expandedLocations.add(destination);
+    const bagItem = inventory.items.find(item => item.bagId === destination);
+    if (bagItem) expandedLocations.add(bagItem.locationId ?? person);
   });
   forms('[data-place]', (inventory, data, dataset) => {
     inventory.items[Number(dataset.place)].placement = data.get('placement');
@@ -186,17 +239,7 @@ export function showInventory(body, record, change, openCatalog, expandedLocatio
     const item = inventory.items[Number(dataset.bag)];
     const preset = bagPreset(item);
     const capacity = data.get('capacity');
-    const id = newStorageId();
-    if ((item.quantity ?? 1) > 1) {
-      item.quantity--;
-      inventory.items.push({ ...item, quantity: 1, bagId: id, weight: preset.weight ?? item.weight });
-    } else {
-      item.bagId = id;
-      item.weight = preset.weight ?? item.weight;
-    }
-    (inventory.storage ??= []).push({ id, kind: 'bag', name: item.name, capacity: capacity === '' ? null : Number(capacity),
-      fixedWeight: preset.fixedWeight === true });
-    expandedLocations.add(id);
+    expandedLocations.add(registerBag(inventory, item, capacity === '' ? null : Number(capacity), preset));
   });
 
   function buttons(selector, handler) {
@@ -214,6 +257,7 @@ export function showInventory(body, record, change, openCatalog, expandedLocatio
     if (inventory.items.some(entry => entry.locationId === item.bagId)) throw Error('Empty the bag before removing its setup.');
     inventory.storage = inventory.storage.filter(location => location.id !== item.bagId);
     delete item.bagId;
+    item.bagAutoDisabled = true;
   }));
   buttons('[data-remove-item]', dataset => {
     const index = Number(dataset.removeItem);

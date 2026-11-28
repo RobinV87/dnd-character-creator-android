@@ -27,7 +27,8 @@ contains `versionCode`, `versionName`, and the lowercase APK `sha256` digest.
 ## Inventory storage
 
 In a character sheet's **Inventory**, open an item's **Manage** menu to move it,
-set its body placement, or register it as a bag. A bag can have an optional
+set its body placement, or register it as a custom bag. Known bags are registered
+automatically. Expand **Contents** beneath a bag to see the items inside. A bag can have an optional
 weight limit. Known item weights count toward that limit, with unweighed items
 flagged separately. Ordinary carried bags add the weight of their contents
 to the character's carried weight. A Bag of Holding counts at its fixed weight.

@@ -1,3 +1,4 @@
+import { registerKnownBags } from './inventoryStorage.js';
 import { openCharacterSheet } from './characterSheetView.js';
 import { openCharacterCreator } from './characterCreator.js';
 const key = 'standalone-characters-v1';
@@ -14,7 +15,10 @@ window.localApi = async (url, method, body) => {
  if (!match || !all[match[1]]) throw Error('Unsupported local operation: ' + url);
  const inv = all[match[1]].inventory;
  if (method === 'PUT' && !match[2]) Object.assign(inv, body);
- else if (method === 'POST' && match[2] === 'items') inv.items.push(body);
+ else if (method === 'POST' && match[2] === 'items') {
+  inv.items.push(body);
+  registerKnownBags(inv);
+ }
  else if (method === 'POST' && match[2] === 'spells/bulk') inv.spells.push(...body.spells);
  else throw Error('Unsupported local operation');
  write(all); return inv;
@@ -34,15 +38,20 @@ function render() {
   const view = document.createElement('button');
   view.className = 'text-button';
   view.textContent = 'Open sheet';
-  view.onclick = () => openCharacterSheet(
-    document.querySelector('#character-sheet'),
-    () => read()[slug],
-    (mutator) => {
-      const current = read();
-      mutator(current[slug]);
-      write(current);
-    }
-  );
+  view.onclick = () => {
+    const current = read();
+    if (registerKnownBags(current[slug].inventory)) write(current);
+    openCharacterSheet(
+      document.querySelector('#character-sheet'),
+      () => read()[slug],
+      (mutator) => {
+        const latest = read();
+        mutator(latest[slug]);
+        registerKnownBags(latest[slug].inventory);
+        write(latest);
+      }
+    );
+  };
   actions.append(view);
   const share=document.createElement('button'); share.className='text-button'; share.textContent='Share'; share.onclick=()=>{
     const { character, inventory } = read()[slug];

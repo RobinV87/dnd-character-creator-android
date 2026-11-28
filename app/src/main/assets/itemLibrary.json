@@ -684,6 +684,15 @@
 "source":"tcoe-magic-items"
 },
 {
+"name":"Backpack",
+"category":"equipment",
+"weight":5,
+"value":2,
+"rarity":"",
+"description":"A backpack holds up to 30 lb of gear.",
+"source":"SRD"
+},
+{
 "name":"Bag of Beans",
 "category":"equipment",
 "weight":0.5,
@@ -7758,6 +7767,15 @@
 "source":"phb-equipment"
 },
 {
+"name":"Pouch",
+"category":"equipment",
+"weight":1,
+"value":0.5,
+"rarity":"",
+"description":"A belt pouch holds up to 6 lb of gear.",
+"source":"SRD"
+},
+{
 "name":"Prayer Book",
 "category":"loot",
 "weight":5,
@@ -8701,6 +8719,15 @@
 "rarity":"uncommon",
 "description":"Wondrous Item, Uncommon This bag made from gray, rust, or tan cloth appears empty. Reaching inside the bag, however, reveals the presence of a small, fuzzy object. You can take a Magic action to pull the fuzzy object from the bag and throw it up to 20 feet. When the object lands, it transforms into a creature you determine by rolling on the table that corresponds to the bag’s color. See the Monster Manual for the creature’s stat block. The creature vanishes at the next dawn or when it is redu...",
 "source":"dmg-equipment"
+},
+{
+"name":"Sack",
+"category":"equipment",
+"weight":0.5,
+"value":0.01,
+"rarity":"",
+"description":"A sack holds up to 30 lb of gear.",
+"source":"SRD"
 },
 {
 "name":"Saddle of the Cavalier",
