@@ -16,9 +16,6 @@ const esc = (v) =>
     (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
-const slugify = (v) =>
-  String(v).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-
 let ownDialog;
 function getDialog() {
   return (
@@ -39,12 +36,11 @@ function notify(message) {
   }
   alert(message);
 }
-async function api(url, method = "GET", body) {
-  const files = {"/api/character-creator-data":"characterCreatorData.json", "/api/spell-library":"spellLibrary.json", "/api/feat-library":"featLibrary.json"};
-  if (files[url]) { const response = await fetch('/' + files[url]); if (!response.ok) throw Error('Could not load rule data'); return response.json(); }
-  return window.localApi(url, method, body);
+async function loadRules(filename) {
+  const response = await fetch('/' + filename);
+  if (!response.ok) throw Error('Could not load rule data');
+  return response.json();
 }
-const post = (url, body) => api(url, "POST", body);
 
 const ABILS = ["str", "dex", "con", "int", "wis", "cha"];
 const ABIL_LABEL = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" };
@@ -119,13 +115,13 @@ function btn(text, id, cls = "") {
   return `<button type="button" id="${id}" class="${cls}">${text}</button>`;
 }
 
-export async function openCharacterCreator(viewer) {
+export async function openCharacterCreator(viewer, randomMode) {
   const [data, spellLibrary, featLibrary] = await Promise.all([
-    api("/api/character-creator-data"),
-    api("/api/spell-library"),
-    api("/api/feat-library"),
+    loadRules("characterCreatorData.json"),
+    loadRules("spellLibrary.json"),
+    loadRules("featLibrary.json"),
   ]);
-  const residents = viewer.isAdmin ? await api("/api/residents") : [viewer.name];
+  const residents = [viewer.name];
 
   const newClassEntry = () => ({
     classIdx: null,
@@ -552,9 +548,13 @@ export async function openCharacterCreator(viewer) {
       step++;
       render();
     });
-    dialog.querySelector('#cc-create')?.addEventListener('click', () =>
-      create().catch((error) => (dialog.querySelector('#cc-error').textContent = error.message)),
-    );
+    dialog.querySelector('#cc-create')?.addEventListener('click', () => {
+      try {
+        create();
+      } catch (error) {
+        dialog.querySelector('#cc-error').textContent = error.message;
+      }
+    });
   }
 
   // Steps are computed fresh each render since a "spells" step only makes
@@ -949,7 +949,7 @@ export async function openCharacterCreator(viewer) {
     return null;
   }
 
-  async function create() {
+  function buildCharacter() {
     const scores = finalScores();
     const r = race(), b = background();
     const entries = classEntries();
@@ -972,10 +972,8 @@ export async function openCharacterCreator(viewer) {
           ? `${entries[0].classData.name} (${entries[0].subclassData.name})`
           : entries[0].classData.name
         : entries.map((ce) => ce.classData.name).join(" / ");
-    const btnCreate = dialog.querySelector("#cc-create");
-    btnCreate.disabled = true;
-    try {
-      await post("/api/campaign/characters", {
+    return {
+      character: {
         name: draft.name.trim(),
         player: draft.player,
         race: r.name,
@@ -1018,56 +1016,121 @@ export async function openCharacterCreator(viewer) {
         // be active in the current session. The Table leaves this undefined
         // and therefore adds a new PC to its active campaign as usual.
         ...(Array.isArray(viewer.campaignIds) ? { campaignIds: viewer.campaignIds } : {}),
-      });
-      const slug = slugify(draft.name.trim());
-      const base = "/api/inventory/" + slug;
-      // The campaign roster's "sheet.hp" above is just display text — the
-      // Combat tracker on the actual character sheet reads inventory.json's
-      // own hp.max/current, which this sets to match so a fresh character
-      // doesn't show 0/0 HP the first time its sheet is opened.
-      await api(base, "PUT", {
+      },
+      inventory: {
         currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
         hpMax,
         spellSlots: spellSlotsFinal(),
-      });
-      for (const line of chosenEquipmentLines()) {
-        await post(base + "/items", {
+        items: chosenEquipmentLines().map(line => ({
           name: line.name,
           description: "",
           quantity: line.quantity || 1,
           weight: line.weight || 0,
           value: line.value || 0,
-        });
+        })),
+        spells: finalSpellPicks().map(spell => ({ ...spell })),
+      },
+    };
+  }
+
+  function create() {
+    const name = viewer.saveCharacter(buildCharacter(), Boolean(randomMode));
+    if (dialog.open) dialog.close();
+    viewer.onCreated?.();
+    notify(`${name} is ready.`);
+  }
+
+  function fillRandomDraft(mode) {
+    const safe = mode === "safe";
+    const randomIndex = size => Math.floor(Math.random() * size);
+    const pick = values => values[randomIndex(values.length)];
+    const shuffled = values => {
+      const result = [...values];
+      for (let i = result.length - 1; i > 0; i--) {
+        const j = randomIndex(i + 1);
+        [result[i], result[j]] = [result[j], result[i]];
       }
-      const spellPicks = finalSpellPicks();
-      if (spellPicks.length) {
-        // One bulk call rather than one POST per spell — a level-10 caster
-        // can easily pick a dozen, and each individual POST shares the same
-        // rate limit as the equipment lines just sent above.
-        await post(base + "/spells/bulk", {
-          spells: spellPicks.map((s) => ({
-            name: s.name,
-            level: s.level,
-            school: s.school,
-            castingTime: s.castingTime,
-            range: s.range,
-            duration: s.duration,
-            components: s.components,
-            concentration: s.concentration,
-            ritual: s.ritual,
-            description: s.description,
-          })),
-        });
+      return result;
+    };
+    const safeSpecies = ["Human", "Hill Dwarf", "High Elf", "Lightfoot Halfling", "Half-Orc"];
+    const safeClasses = {
+      Barbarian: ["str", "con", "dex"],
+      Fighter: ["str", "con", "dex"],
+      Monk: ["dex", "wis", "con"],
+      Rogue: ["dex", "con", "wis"],
+      Warlock: ["cha", "con", "dex"]
+    };
+    const indices = (list, allowed) => list.flatMap((value, index) =>
+      !safe || allowed.includes(value.name) ? [index] : []);
+    draft.raceIdx = pick(indices(data.races, safeSpecies));
+    draft.backgroundIdx = randomIndex(data.backgrounds.length);
+    const entry = draft.classes[0];
+    entry.classIdx = pick(indices(data.classes, Object.keys(safeClasses)));
+    entry.level = safe ? 1 : randomIndex(20) + 1;
+
+    const species = race(), cls = data.classes[entry.classIdx];
+    draft.name = `${pick(["Alden", "Bryn", "Cora", "Dain", "Eira", "Finn", "Iris", "Jory", "Kael", "Lark", "Mira", "Orin", "Rowan", "Tamsin", "Vesper"])} ${pick(["Ashbrook", "Brightwater", "Copperleaf", "Dawntrail", "Emberfall", "Frostvale", "Ironwood", "Moonridge", "Ravenhill", "Stonewind", "Thornfield", "Willowmere"])}`;
+    if (!safe) {
+      draft.scoreMethod = "roll";
+      rollAbilityScores();
+    }
+    const priorities = safe ? safeClasses[cls.name] : [];
+    const abilityOrder = [...priorities, ...shuffled(ABILS.filter(ability => !priorities.includes(ability)))];
+    const scorePool = activeScorePool();
+    abilityOrder.forEach((ability, index) => {
+      draft.scoreAssignedIdx[ability] = index;
+      draft.scores[ability] = scorePool[index];
+    });
+
+    const bonusOptions = abilityOrder.filter(ability => !(ability in (species.abilityFixed ?? {})));
+    draft.raceChoicePicks = bonusOptions.slice(0, species.abilityChoicePoints ?? 0);
+    (species.choices ?? []).forEach((choice, index) => {
+      draft.raceFeatureChoicePicks[index] = randomIndex(choice.options.length);
+    });
+    const fixedSkills = new Set([...(species.skillsFixed ?? []), ...(background().skillsFixed ?? [])]);
+    const skills = shuffled(cls.skillChoice?.options ?? []);
+    entry.skillPicks = [...skills.filter(skill => !fixedSkills.has(skill)), ...skills.filter(skill => fixedSkills.has(skill))]
+      .slice(0, cls.skillChoice?.count ?? 0);
+    cls.choices.forEach((choice, index) => {
+      entry.classChoicePicks[index] = randomIndex(choice.options.length);
+    });
+    if (hasSubclassChoice(classEntries()[0])) entry.subclassIdx = randomIndex(cls.subclasses.length);
+    const ce = classEntries()[0];
+    for (const choice of extraChoiceEntries(ce)) {
+      entry.extraChoicePicks[choice.key] = randomIndex(choice.choice.options.length);
+    }
+    for (const level of asiLevelsToShow(ce)) {
+      const scores = finalScores();
+      const available = shuffled(ABILS.filter(ability => scores[ability] < 20));
+      const double = available.find(ability => scores[ability] <= 18);
+      if (double) entry.asiPicks[level] = { mode: "asi", a1: double };
+      else if (available.length > 1) entry.asiPicks[level] = { mode: "asi", a1: available[0], a2: available[1] };
+      else entry.asiPicks[level] = { mode: "feat", featIdx: featLibrary.findIndex(feat => feat.name === "Tough") };
+    }
+
+    const caster = casterInfo(ce);
+    if (caster) {
+      function chooseSpells(matchesLevel, count) {
+        const candidates = spellLibrary.filter(matchesLevel);
+        const classList = shuffled(candidates.filter(spell => spell.classes?.includes(cls.name)));
+        const unclassified = shuffled(candidates.filter(spell => !spell.classes?.length));
+        return [...classList, ...unclassified].slice(0, count).map(spell => spell.name);
       }
-      notify(`${draft.name} is ready.`);
-      dialog.close();
-      viewer.onCreated?.(slug);
-    } catch (e) {
-      notify(e.message);
-    } finally {
-      btnCreate.disabled = false;
+      entry.cantripPicks = chooseSpells(spell => spell.level === 0, caster.cantripCount);
+      entry.spellPicks = chooseSpells(spell => spell.level >= 1 && spell.level <= caster.maxSlotLevel, caster.spellCount);
+    }
+    for (const bundle of equipmentBundles()) draft.equipmentPicks[bundle.key] = randomIndex(bundle.bundle.options.length);
+    for (const [index, title] of STEPS().entries()) {
+      step = index;
+      const error = validateStep(STEPS());
+      if (error) throw Error(`Unable to generate ${title}: ${error}`);
     }
   }
 
-  render();
+  if (randomMode) {
+    fillRandomDraft(randomMode);
+    create();
+  } else {
+    render();
+  }
 }

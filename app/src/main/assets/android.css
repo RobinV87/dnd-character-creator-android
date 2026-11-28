@@ -72,21 +72,30 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .home-actions {
   position: fixed;
   inset: auto 0 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 304px));
+  justify-content: center;
+  gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--line);
   background: #111820;
 }
 
-.home-actions .primary {
+.home-actions .primary, .home-actions .secondary {
   display: block;
   min-height: 52px;
-  width: min(100%, 608px);
-  margin: auto;
+  padding: 6px 8px;
   border: 0;
   border-radius: 26px;
   background: var(--accent);
   color: #241a0b;
   font-weight: 700;
+}
+
+.home-actions .secondary {
+  border: 1px solid var(--line);
+  color: var(--accent);
+  background: var(--surface);
 }
 
 .home-actions span { margin-right: 6px; font-size: 1.25em; }
@@ -220,7 +229,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   margin-bottom: 16px;
 }
 .collection-heading h1 { margin: 0; }
-#character-share {
+.action-dialog {
   width: min(400px, calc(100% - 32px));
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -228,10 +237,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   background: var(--surface);
   color: inherit;
 }
-#character-share::backdrop { background: #0009; }
-#character-share h2 { margin: 0 0 16px; }
-#character-share p { color: var(--muted); font-size: .875rem; }
-#character-share button {
+.action-dialog::backdrop { background: #0009; }
+.action-dialog h2 { margin: 0 0 16px; }
+.action-dialog p { color: var(--muted); font-size: .875rem; }
+.action-dialog button {
   width: 100%;
   min-height: 48px;
   margin-bottom: 8px;
