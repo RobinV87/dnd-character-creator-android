@@ -3,20 +3,14 @@ package nl.rsecure.charactercreator;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.Intent;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Typeface;
-import android.graphics.pdf.PdfDocument;
 import android.net.Uri;
-import android.text.Layout;
-import android.text.StaticLayout;
-import android.text.TextPaint;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -30,9 +24,6 @@ import java.util.UUID;
 public final class CharacterFiles {
     private static final int IMPORT_REQUEST = 3002;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
-    private static final int WIDTH = 595;
-    private static final int HEIGHT = 842;
-    private static final int MARGIN = 42;
     private final Activity activity;
     private final WebView web;
     private boolean pageReady;
@@ -118,7 +109,7 @@ public final class CharacterFiles {
                 if (safeName.isEmpty()) safeName = "character";
                 File file = new File(directory, safeName + (pdf ? ".pdf" : ".character.json"));
                 try (FileOutputStream output = new FileOutputStream(file)) {
-                    if (pdf) writePdf(data, output);
+                    if (pdf) CharacterSheetPdf.write(new JSONObject(data), output);
                     else output.write(bytes);
                 }
                 activity.runOnUiThread(() -> {
@@ -135,47 +126,10 @@ public final class CharacterFiles {
                         message("Android couldn't share the character file.");
                     }
                 });
-            } catch (IOException | RuntimeException error) {
+            } catch (IOException | JSONException | RuntimeException error) {
                 message(error instanceof IOException ? error.getMessage() : "Could not create the share file.");
             }
         }, "character-export").start();
-    }
-
-    private static void writePdf(String text, FileOutputStream output) throws IOException {
-        TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        paint.setTextSize(11);
-        paint.setColor(0xff18232d);
-        StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, WIDTH - 2 * MARGIN)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(3, 1).build();
-        PdfDocument document = new PdfDocument();
-        try {
-            int first = 0;
-            for (int index = 1; first < layout.getLineCount(); index++) {
-                int top = layout.getLineTop(first);
-                int end = first + 1;
-                int textHeight = HEIGHT - 2 * MARGIN - 30;
-                while (end < layout.getLineCount() && layout.getLineBottom(end) - top <= textHeight) end++;
-                PdfDocument.Page page = document.startPage(new PdfDocument.PageInfo.Builder(WIDTH, HEIGHT, index).create());
-                Canvas canvas = page.getCanvas();
-                Paint heading = new Paint(Paint.ANTI_ALIAS_FLAG);
-                heading.setTypeface(Typeface.DEFAULT_BOLD);
-                heading.setTextSize(16);
-                heading.setColor(0xff18232d);
-                canvas.drawText("Character sheet", MARGIN, MARGIN, heading);
-                canvas.save();
-                canvas.clipRect(MARGIN, MARGIN + 18, WIDTH - MARGIN,
-                        MARGIN + 18 + layout.getLineTop(end) - top);
-                canvas.translate(MARGIN, MARGIN + 18 - top);
-                layout.draw(canvas);
-                canvas.restore();
-                canvas.drawText(String.valueOf(index), WIDTH - MARGIN - 12, HEIGHT - 23, paint);
-                document.finishPage(page);
-                first = end;
-            }
-            document.writeTo(output);
-        } finally {
-            document.close();
-        }
     }
 
     private void message(String text) {

@@ -96,41 +96,47 @@ export function characterPdf(record) {
   const { character, inventory } = record;
   const profile = { ...character, ...character.sheet };
   const hp = inventory.hp;
-  const lines = [
-    character.name,
-    [profile.race, profile.class, profile.level ? `Level ${profile.level}` : '', profile.background].filter(Boolean).join(' · '),
-    '',
-    'ABILITIES',
-    ...Object.entries(profile.stats ?? {}).map(([ability, score]) => `${ability}  ${score}`),
-    '',
-    'COMBAT & PROFICIENCIES',
-    hp ? `Hit points: ${hp.current} / ${hp.max} (${hp.temp ?? 0} temporary)`
-      : `Hit points: ${profile.hp || inventory.hpMax || '—'}`,
-    `Speed: ${profile.speed ? `${profile.speed} ft` : '—'}`,
-    `Skills: ${(profile.skillProficiencies ?? []).join(', ') || '—'}`,
-    `Saves: ${(profile.saveProficiencies ?? []).join(', ') || '—'}`,
-    `XP: ${character.xp ?? 0}`
-  ];
-  if (profile.highlights?.length) lines.push('', 'FEATURES', ...profile.highlights);
-  if (inventory.conditions?.length) lines.push(`Conditions: ${inventory.conditions.join(', ')}`);
-  lines.push('', 'INVENTORY');
+  const level = Number(profile.level);
+  const dexterity = Number(profile.stats?.DEX);
+  const initiative = Number.isFinite(dexterity) ? Math.floor((dexterity - 10) / 2) : null;
   const storage = new Map((inventory.storage ?? []).map(location => [location.id, location.name]));
-  for (const item of inventory.items ?? []) {
+  const items = (inventory.items ?? []).map(item => {
     const location = storage.get(item.locationId) || item.placement || 'On your person';
-    lines.push(`${item.name} × ${item.quantity ?? 1} · ${location}${item.equipped ? ' · Equipped' : ''}`);
-  }
-  if (inventory.currency) {
-    lines.push(Object.entries(inventory.currency).map(([coin, value]) => `${value} ${coin}`).join(' · '));
-  }
-  if (inventory.spells?.length || inventory.spellSlots?.length) {
-    lines.push('', 'SPELLBOOK');
-    for (const slot of inventory.spellSlots ?? []) {
-      lines.push(`Level ${slot.level} slots: ${slot.max - (slot.used ?? 0)} / ${slot.max}`);
-    }
-    for (const spell of inventory.spells ?? []) {
-      const level = Number(spell.level) === 0 ? 'Cantrip' : `Level ${spell.level}`;
-      lines.push(`${spell.name} · ${level}`);
-    }
-  }
-  return lines.join('\n');
+    return `${item.name} × ${item.quantity ?? 1} · ${location}${item.equipped ? ' · Equipped' : ''}`;
+  });
+  const spellGroups = Array.from({ length: 10 }, (_, level) => ({
+    title: level === 0 ? 'Cantrips' : `Level ${level}`,
+    lines: [
+      ...(inventory.spellSlots ?? []).filter(slot => Number(slot.level) === level)
+        .map(slot => `${slot.regainOnShortRest ? 'Pact slots' : 'Slots'}: ${slot.max - (slot.used ?? 0)} / ${slot.max}`),
+      ...(inventory.spells ?? []).filter(spell => Number(spell.level) === level)
+        .map(spell => spell.name)
+    ]
+  }));
+  return JSON.stringify({
+    name: character.name,
+    summary: [profile.race, profile.class, level > 0 ? `Level ${level}` : '', profile.background].filter(Boolean).join(' · '),
+    abilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'].map(key => {
+      const score = Number(profile.stats?.[key]);
+      if (!Number.isFinite(score)) return { label: key, value: '—' };
+      const modifier = Math.floor((score - 10) / 2);
+      return { label: key, value: String(score), detail: modifier >= 0 ? `+${modifier}` : String(modifier) };
+    }),
+    combat: [
+      { label: 'HP', value: hp ? `${hp.current} / ${hp.max}` : String(profile.hp || inventory.hpMax || '—'),
+        detail: hp?.temp ? `${hp.temp} temporary` : '' },
+      { label: 'ARMOR CLASS', value: String(inventory.armorClass?.value ?? profile.ac ?? '—') },
+      { label: 'INITIATIVE', value: initiative == null ? '—' : initiative >= 0 ? `+${initiative}` : String(initiative) },
+      { label: 'SPEED', value: profile.speed ? `${profile.speed} ft` : '—' },
+      { label: 'PROFICIENCY', value: level > 0 ? `+${2 + Math.floor((level - 1) / 4)}` : '—' }
+    ],
+    skills: (profile.skillProficiencies ?? []).map(String),
+    saves: (profile.saveProficiencies ?? []).map(ability => String(ability).toUpperCase()),
+    features: (profile.highlights ?? []).map(String),
+    conditions: (inventory.conditions ?? []).map(String),
+    background: [profile.background, profile.size ? `Size: ${profile.size}` : '', `XP: ${character.xp ?? 0}`].filter(Boolean),
+    coins: Object.entries(inventory.currency ?? {}).map(([coin, value]) => `${value} ${coin}`),
+    inventory: items,
+    spellGroups
+  });
 }
