@@ -259,3 +259,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   margin: 0 6px 0 0;
   accent-color: var(--accent);
 }
+
+#random-level {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 6px 0 16px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #111820;
+  color: inherit;
+  font: inherit;
+}

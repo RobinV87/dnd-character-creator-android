@@ -159,7 +159,10 @@ export function characterSpellSlots(entries) {
   return slots;
 }
 
-export async function openCharacterCreator(viewer, randomMode) {
+export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
+  if (requestedLevel !== undefined && (!Number.isInteger(requestedLevel) || requestedLevel < 1 || requestedLevel > 20)) {
+    throw Error('Choose a level from 1 to 20.');
+  }
   const [data, spellLibrary, featLibrary] = await Promise.all([
     loadRules("characterCreatorData.json"),
     loadRules("spellLibrary.json"),
@@ -1082,7 +1085,7 @@ export async function openCharacterCreator(viewer, randomMode) {
     draft.backgroundIdx = randomIndex(data.backgrounds.length);
     const entry = draft.classes[0];
     entry.classIdx = pick(indices(data.classes, Object.keys(safeClasses)));
-    entry.level = safe ? 1 : randomIndex(20) + 1;
+    entry.level = requestedLevel ?? (safe ? 1 : randomIndex(20) + 1);
 
     const species = race(), cls = data.classes[entry.classIdx];
     draft.name = `${pick(["Alden", "Bryn", "Cora", "Dain", "Eira", "Finn", "Iris", "Jory", "Kael", "Lark", "Mira", "Orin", "Rowan", "Tamsin", "Vesper"])} ${pick(["Ashbrook", "Brightwater", "Copperleaf", "Dawntrail", "Emberfall", "Frostvale", "Ironwood", "Moonridge", "Ravenhill", "Stonewind", "Thornfield", "Willowmere"])}`;

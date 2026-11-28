@@ -30,10 +30,12 @@
   </nav>
   <dialog id="random-character" class="action-dialog" aria-labelledby="random-title">
     <h2 id="random-title">Random character</h2>
-    <button type="button" data-mode="safe">Safe · Level 1</button>
-    <p>Five beginner-friendly species and classes. Uses the standard ability array.</p>
-    <button type="button" data-mode="chaos">Chaos · Levels 1–20</button>
-    <p>Any bundled species or class, with rolled abilities and random choices.</p>
+    <label for="random-level">Character level</label>
+    <select id="random-level"><option value="">Use mode default</option></select>
+    <button type="button" data-mode="safe">Safe</button>
+    <p>Five beginner-friendly species and classes. Defaults to level 1.</p>
+    <button type="button" data-mode="chaos">Chaos</button>
+    <p>Any bundled species or class, with rolled abilities. Defaults to a random level.</p>
     <form method="dialog"><button type="submit">Cancel</button></form>
   </dialog>
   <dialog id="character-share" class="action-dialog" aria-labelledby="share-title">

@@ -162,13 +162,17 @@ function render() {
 }
 const creator = { name: 'Player', isAdmin: false, campaignIds: [], onCreated: render, saveCharacter, loadDraft, saveDraft };
 const randomDialog = document.querySelector('#random-character');
+const levelPicker = randomDialog.querySelector('#random-level');
+for (let level = 1; level <= 20; level++) {
+ levelPicker.add(new Option(`Level ${level}`, String(level)));
+}
 let creating = false;
 
-async function launchCreator(mode) {
+async function launchCreator(mode, level) {
  if (creating) return;
  creating = true;
  try {
-  await openCharacterCreator(creator, mode);
+  await openCharacterCreator(creator, mode, level);
  } catch (error) {
   document.querySelector('#notice').textContent = error.message;
  } finally {
@@ -181,7 +185,7 @@ document.querySelector('#random-create').onclick = () => randomDialog.showModal(
 for (const button of randomDialog.querySelectorAll('[data-mode]')) {
  button.onclick = () => {
   randomDialog.close();
-  launchCreator(button.dataset.mode);
+  launchCreator(button.dataset.mode, levelPicker.value ? Number(levelPicker.value) : undefined);
  };
 }
 render();
