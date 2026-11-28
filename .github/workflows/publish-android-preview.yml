@@ -1,9 +1,6 @@
 name: Publish Android preview
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*-preview'
 permissions:
   contents: write
 jobs:

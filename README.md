@@ -13,7 +13,7 @@ The ZIP contains source, not a prebuilt APK. First build requires internet for A
 
 ## Sideloading and updates
 
-Download the APK from the [Character Creator downloads repository](https://github.com/RobinV87/dnd-character-creator-android/tree/android-builds).
+Download the APK from the [GitHub Releases](https://github.com/RobinV87/dnd-character-creator-android/releases).
 Open it on an Android 8.0 or newer device and follow Android's installer prompts.
 
 In the app, open **Android updates → Check for updates**. If a newer build is available,
