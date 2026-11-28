@@ -3,6 +3,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.net.Uri;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
 import android.webkit.WebChromeClient;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -20,9 +21,15 @@ public class MainActivity extends Activity {
  private AndroidUpdates updates;
  @Override public void onCreate(Bundle state) { super.onCreate(state);
   WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+  FrameLayout content = new FrameLayout(this);
+  content.setBackgroundColor(0xff111820);
   web = new WebView(this);
   web.setBackgroundColor(0xff111820);
-  ViewCompat.setOnApplyWindowInsetsListener(web, (view, insets) -> {
+  content.addView(web, new FrameLayout.LayoutParams(
+      FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+  // Size the WebView's viewport inside system bars so fixed HTML controls
+  // cannot extend into the status bar or navigation area.
+  ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
    Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
        | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
    view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
@@ -45,8 +52,8 @@ public class MainActivity extends Activity {
    }
    @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return !isAppUrl(request.getUrl()); }
   });
-  setContentView(web);
-  ViewCompat.requestApplyInsets(web);
+  setContentView(content);
+  ViewCompat.requestApplyInsets(content);
   web.loadUrl("https://app.local/index.html");
  }
  private static boolean isAppUrl(Uri url) {
