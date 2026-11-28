@@ -20,10 +20,17 @@ jobs:
           apk="character-creator-$code.apk"
           curl --fail --silent --show-error "https://raw.githubusercontent.com/$GH_REPO/android-builds/$apk" --output "$apk"
           jq -er --arg apk "$apk" '.sha256 + "  " + $apk' update.json | sha256sum --check
+          archive="character-creator-$code.zip"
+          zip -q "$archive" "$apk"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$apk"
+            assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            for asset in "$apk" "$archive"; do
+              if ! grep -Fxq "$asset" <<< "$assets"; then
+                gh release upload "$tag" "$asset"
+              fi
+            done
           else
-            gh release create "$tag" "$apk" --target "$GITHUB_SHA" --prerelease \
+            gh release create "$tag" "$apk" "$archive" --target "$GITHUB_SHA" --prerelease \
               --title "Character Creator $version Preview" \
               --notes 'Download the APK on Android 8.0 or newer, then open it to install.'
           fi
