@@ -47,3 +47,17 @@ equipment, storage, and spells. Both exports omit the private journal.
 On the receiving device, save the JSON attachment, open Character Creator,
 and tap **Import**. Legacy JSON shares from this app also work. If the name is
 already in use, Import saves a numbered copy.
+
+## Character progression and backups
+
+Open a sheet's **Overview** to edit a saved character or advance an existing
+class. Level-up uses the bundled class data and keeps current equipment, XP,
+spells, and journals. Add newly learned spells from the Spellbook catalog.
+
+The **Combat** tab includes configurable weapon attacks, initiative, spell
+attack and save DCs, and Hit Dice. Short rests restore pact slots. Long rests
+restore HP, Hit Dice, and spell slots using the app's 2024 rest convention.
+
+**Back up characters** exports the collection including private journals.
+Restore it through **Import**. Restore adds copies of matching names so existing
+characters are preserved. The creator saves one unfinished draft on the device.

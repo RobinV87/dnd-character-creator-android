@@ -39,6 +39,10 @@ export function readCharacterFile(text) {
     }
     inventory[key] = entries;
   }
+  if (inventory.attacks != null && (!Array.isArray(inventory.attacks) || !inventory.attacks.every(attack =>
+    isRecord(attack) && typeof attack.name === 'string' && typeof attack.damage === 'string'))) {
+    throw Error('This character file has invalid attacks.');
+  }
   if (inventory.conditions != null && (!Array.isArray(inventory.conditions) ||
       !inventory.conditions.every(condition => typeof condition === 'string'))) {
     throw Error('This character file has invalid combat conditions.');
@@ -139,4 +143,31 @@ export function characterPdf(record) {
     inventory: items,
     spellGroups
   });
+}
+
+const backupFormat = 'character-creator-backup';
+
+export function backupFile(characters) {
+  return JSON.stringify({ format: backupFormat, version: 1, characters }, null, 2);
+}
+
+export function readBackupFile(text) {
+  let data;
+  try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return null; }
+  if (data?.format !== backupFormat) return null;
+  if (data.version !== 1 || !isRecord(data.characters)) throw Error('This backup format is not supported.');
+  const characters = {};
+  for (const [key, row] of Object.entries(data.characters)) {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)) throw Error('This backup has an invalid character key.');
+    const record = readCharacterFile(JSON.stringify({ character: row?.character, inventory: row?.inventory }));
+    if (row.journal != null) {
+      if (!Array.isArray(row.journal) || !row.journal.every(entry =>
+        isRecord(entry) && typeof entry.text === 'string' && Number.isFinite(entry.createdAt))) {
+        throw Error('This backup has an invalid journal.');
+      }
+      record.journal = row.journal;
+    }
+    characters[key] = record;
+  }
+  return { characters };
 }

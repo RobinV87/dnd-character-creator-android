@@ -23,7 +23,7 @@ import java.util.UUID;
 
 public final class CharacterFiles {
     private static final int IMPORT_REQUEST = 3002;
-    private static final int MAX_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_BYTES = 8 * 1024 * 1024;
     private final Activity activity;
     private final WebView web;
     private boolean pageReady;
@@ -58,7 +58,7 @@ public final class CharacterFiles {
                 byte[] buffer = new byte[8192];
                 int read;
                 while ((read = input.read(buffer)) != -1) {
-                    if (output.size() + read > MAX_BYTES) throw new IOException("Character file is larger than 2 MB.");
+                    if (output.size() + read > MAX_BYTES) throw new IOException("Character file is larger than 8 MB.");
                     output.write(buffer, 0, read);
                 }
                 String json = new String(output.toByteArray(), StandardCharsets.UTF_8);
@@ -81,10 +81,28 @@ public final class CharacterFiles {
         });
     }
 
-    private void deliverImport() {
+    private String delivery;
+    private int deliveryOffset;
+
+    private synchronized void deliverImport() {
         if (!pageReady || pendingImport == null || activity.isDestroyed()) return;
-        web.evaluateJavascript("window.importCharacterFile(" + JSONObject.quote(pendingImport) + ")", null);
+        delivery = pendingImport;
+        deliveryOffset = 0;
         pendingImport = null;
+        web.evaluateJavascript("window.importCharacterFileFromAndroid()", null);
+    }
+
+    @JavascriptInterface
+    public synchronized String takeImportChunk() {
+        if (delivery == null || deliveryOffset >= delivery.length()) {
+            delivery = null;
+            return "";
+        }
+        int end = Math.min(delivery.length(), deliveryOffset + 16_384);
+        if (end < delivery.length() && Character.isHighSurrogate(delivery.charAt(end - 1))) end--;
+        String chunk = delivery.substring(deliveryOffset, end);
+        deliveryOffset = end;
+        return chunk;
     }
 
     @JavascriptInterface

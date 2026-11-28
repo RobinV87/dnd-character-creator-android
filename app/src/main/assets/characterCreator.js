@@ -115,6 +115,50 @@ function btn(text, id, cls = "") {
   return `<button type="button" id="${id}" class="${cls}">${text}</button>`;
 }
 
+function soloSlotTable(ce) {
+  const kind = ce.classData.spellcasting, li = Math.min(ce.entry.level, 20) - 1;
+  if (kind === "full") return FULL_CASTER_SLOTS[li];
+  if (kind === "half") return HALF_CASTER_SLOTS[li];
+  if (kind === "artificer") return FULL_CASTER_SLOTS[Math.ceil((li + 1) / 2) - 1];
+  if (kind === "third") return THIRD_CASTER_SLOTS[li];
+  return null;
+}
+export function characterSpellSlots(entries) {
+  const casters = entries.filter(ce => ce.classData.spellcasting !== "none");
+  const nonPact = casters.filter((ce) => ce.classData.spellcasting !== "pact");
+  const pactCe = casters.find((ce) => ce.classData.spellcasting === "pact");
+  const slots = [];
+  if (nonPact.length === 1) {
+    // Sole spellcasting class: use its own table exactly, not the
+    // multiclass pooling approximation below (they diverge for
+    // Artificer and third-casters, whose own tables round up).
+    (soloSlotTable(nonPact[0]) || []).forEach((max, i) => {
+      if (max > 0) slots.push({ level: i + 1, max, used: 0, regainOnShortRest: false });
+    });
+  } else if (nonPact.length > 1) {
+    // True multiclassing: half/artificer/third casters each contribute a
+    // fraction of their level (rounded down) into one shared pool read
+    // off the full-caster table — the RAW multiclass spellcaster rule.
+    let combined = 0;
+    for (const ce of nonPact) {
+      const kind = ce.classData.spellcasting;
+      if (kind === "full") combined += ce.entry.level;
+      else if (kind === "half" || kind === "artificer") combined += Math.floor(ce.entry.level / 2);
+      else if (kind === "third") combined += Math.floor(ce.entry.level / 3);
+    }
+    if (combined > 0) {
+      FULL_CASTER_SLOTS[Math.min(combined, 20) - 1].forEach((max, i) => {
+        if (max > 0) slots.push({ level: i + 1, max, used: 0, regainOnShortRest: false });
+      });
+    }
+  }
+  if (pactCe) {
+    const p = PACT_MAGIC[Math.min(pactCe.entry.level, 20) - 1];
+    if (p.slots > 0) slots.push({ level: p.level, max: p.slots, used: 0, regainOnShortRest: true });
+  }
+  return slots;
+}
+
 export async function openCharacterCreator(viewer, randomMode) {
   const [data, spellLibrary, featLibrary] = await Promise.all([
     loadRules("characterCreatorData.json"),
@@ -150,8 +194,19 @@ export async function openCharacterCreator(viewer, randomMode) {
     backgroundIdx: null,
     equipmentPicks: {},
   };
-  let step = 0;
+  const resume = !randomMode && viewer.loadDraft?.();
+  if (resume?.draft) Object.assign(draft, resume.draft);
+  let step = Math.max(0, Math.min(STEPS().length - 1, resume?.step ?? 0));
   const dialog = getDialog();
+
+  function persistDraft() {
+    if (randomMode) return;
+    try {
+      viewer.saveDraft?.({ draft, step });
+    } catch {
+      dialog.querySelector('#cc-error').textContent = 'This draft could not be saved. Check available storage.';
+    }
+  }
 
   function activeScorePool() {
     return draft.scoreMethod === "roll" ? draft.rolledScores : STANDARD_ARRAY;
@@ -331,14 +386,6 @@ export async function openCharacterCreator(viewer, randomMode) {
   // level UP for this table, which only matches the multiclass pooling
   // rule (round down into a shared full-caster table) by coincidence at
   // some levels, so this must stay separate from that pooling logic.
-  function soloSlotTable(ce) {
-    const kind = ce.classData.spellcasting, li = Math.min(ce.entry.level, 20) - 1;
-    if (kind === "full") return FULL_CASTER_SLOTS[li];
-    if (kind === "half") return HALF_CASTER_SLOTS[li];
-    if (kind === "artificer") return FULL_CASTER_SLOTS[Math.ceil((li + 1) / 2) - 1];
-    if (kind === "third") return THIRD_CASTER_SLOTS[li];
-    return null;
-  }
   function casterInfo(ce) {
     const name = ce.classData.name, kind = ce.classData.spellcasting, lvl = ce.entry.level;
     if (kind === "none") return null;
@@ -366,41 +413,6 @@ export async function openCharacterCreator(viewer, randomMode) {
   }
   function casterEntries() {
     return classEntries().filter((ce) => ce.classData.spellcasting !== "none");
-  }
-  function spellSlotsFinal() {
-    const casters = casterEntries();
-    const nonPact = casters.filter((ce) => ce.classData.spellcasting !== "pact");
-    const pactCe = casters.find((ce) => ce.classData.spellcasting === "pact");
-    const slots = [];
-    if (nonPact.length === 1) {
-      // Sole spellcasting class: use its own table exactly, not the
-      // multiclass pooling approximation below (they diverge for
-      // Artificer and third-casters, whose own tables round up).
-      (soloSlotTable(nonPact[0]) || []).forEach((max, i) => {
-        if (max > 0) slots.push({ level: i + 1, max, used: 0, regainOnShortRest: false });
-      });
-    } else if (nonPact.length > 1) {
-      // True multiclassing: half/artificer/third casters each contribute a
-      // fraction of their level (rounded down) into one shared pool read
-      // off the full-caster table — the RAW multiclass spellcaster rule.
-      let combined = 0;
-      for (const ce of nonPact) {
-        const kind = ce.classData.spellcasting;
-        if (kind === "full") combined += ce.entry.level;
-        else if (kind === "half" || kind === "artificer") combined += Math.floor(ce.entry.level / 2);
-        else if (kind === "third") combined += Math.floor(ce.entry.level / 3);
-      }
-      if (combined > 0) {
-        FULL_CASTER_SLOTS[Math.min(combined, 20) - 1].forEach((max, i) => {
-          if (max > 0) slots.push({ level: i + 1, max, used: 0, regainOnShortRest: false });
-        });
-      }
-    }
-    if (pactCe) {
-      const p = PACT_MAGIC[Math.min(pactCe.entry.level, 20) - 1];
-      if (p.slots > 0) slots.push({ level: p.level, max: p.slots, used: 0, regainOnShortRest: true });
-    }
-    return slots;
   }
   function finalSpellPicks() {
     // { name, level, ... } records for every chosen cantrip/spell, deduped
@@ -530,6 +542,9 @@ export async function openCharacterCreator(viewer, randomMode) {
     };
     if (!dialog.open) dialog.showModal();
     bindStep(stepsList);
+    dialog.oninput = persistDraft;
+    dialog.onchange = persistDraft;
+    persistDraft();
     dialog.querySelector('.cc-workspace').scrollTop = scrollTop;
     collapseChoiceLists();
     if (changedStep) dialog.querySelector('#cc-title').focus({ preventScroll: true });
@@ -770,7 +785,7 @@ export async function openCharacterCreator(viewer, randomMode) {
     const allHigher = entries.flatMap((ce) => higherLevelFeatures(ce).map((f) => ({ ...f, cls: ce.classData.name })));
     const allScales = entries.flatMap((ce) => scaleValueSummaries(ce));
     const spellPicks = finalSpellPicks();
-    const slots = spellSlotsFinal();
+    const slots = characterSpellSlots(classEntries());
     return `<div class="grid two"><div><h3>${esc(draft.name || "Unnamed")}</h3><p class="muted">${esc(r.name)} ${classLabel} · Level ${totalLevel()} · ${esc(b.name)}</p><div class="row spacer" style="gap:14px">${ABILS.map((a) => `<span class="badge">${ABIL_LABEL[a]} ${scores[a] || 10} (${signed(mod(scores[a] || 10))})</span>`).join("")}</div><p class="spacer">HP ${hpMax} / ${hpMax} · AC ${ac} · Speed ${r.speed} ft · Proficiency ${signed(prof)}</p>${allScales.length ? `<p class="muted">${allScales.map((s) => `${esc(s.title)}: ${esc(String(s.value))}`).join(" · ")}</p>` : ""}${slots.length ? `<p class="muted">Spell slots: ${slots.map((s) => `Lv${s.level}×${s.max}`).join(" · ")}</p>` : ""}</div><div><h3>Skills</h3><p class="muted">${finalSkills().map((s) => `${esc(s)} ${signed(mod(scores[SKILL_ABILITY[s]] || 10) + prof)}`).join(" · ") || "None"}</p><h3 class="spacer">Equipment</h3><p class="muted">${chosenEquipmentLines().map((l) => `${esc(l.name)}${l.quantity > 1 ? " ×" + l.quantity : ""}`).join(", ") || "None"}</p>${allHigher.length ? `<h3 class="spacer">Features above level 1</h3><p class="muted">${allHigher.map((f) => `Lv${f.level} ${esc(f.name)}`).join(" · ")}</p>` : ""}${spellPicks.length ? `<h3 class="spacer">Spells</h3><p class="muted">${spellPicks.map((s) => esc(s.name)).join(", ")}</p>` : ""}</div></div>`;
   }
 
@@ -1020,7 +1035,7 @@ export async function openCharacterCreator(viewer, randomMode) {
       inventory: {
         currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
         hpMax,
-        spellSlots: spellSlotsFinal(),
+        spellSlots: characterSpellSlots(classEntries()),
         items: chosenEquipmentLines().map(line => ({
           name: line.name,
           description: "",
@@ -1035,6 +1050,7 @@ export async function openCharacterCreator(viewer, randomMode) {
 
   function create() {
     const name = viewer.saveCharacter(buildCharacter(), Boolean(randomMode));
+    if (!randomMode) viewer.saveDraft?.(null);
     if (dialog.open) dialog.close();
     viewer.onCreated?.();
     notify(`${name} is ready.`);

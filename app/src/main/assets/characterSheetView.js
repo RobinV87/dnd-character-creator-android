@@ -1,7 +1,7 @@
 import { xpTrack } from './dndXp.js';
 import { showInventory } from './inventoryStorage.js';
+import { abilities, advanceCharacter, hitDice, levelChoices, proficiencyBonus, resolveClasses } from './sheetProgression.js';
 
-const abilities = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
 const signed = value => value >= 0 ? '+' + value : String(value);
 const modifier = score => Math.floor((score - 10) / 2);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -44,7 +44,7 @@ function sheetData(record) {
   };
 }
 
-export function openCharacterSheet(dialog, read, update) {
+export function openCharacterSheet(dialog, read, update, rules) {
   let section = 'Overview';
   const expandedLocations = new Set(['']);
   const sections = ['Overview', 'Combat', 'Inventory', 'Spellbook', 'Journal'];
@@ -64,6 +64,7 @@ export function openCharacterSheet(dialog, read, update) {
     try {
       update(mutator);
       status.textContent = '';
+      title.textContent = read().character.name;
       render();
     } catch (error) {
       status.textContent = error.message || 'Could not save the change.';
@@ -176,9 +177,46 @@ export function openCharacterSheet(dialog, read, update) {
     }
   }
 
+  const roll = sides => 1 + Math.floor(Math.random() * sides);
+  const options = values => values.map(value => `<option value="${escape(value)}">${escape(value)}</option>`).join('');
+  const emptyOption = '<option value="">Choose…</option>';
+
+  function bindAdvancement(classes) {
+    const form = body.querySelector('#sheet-advance');
+    if (!form) return;
+    const classField = form.elements.classIndex;
+    const choicesRoot = form.querySelector('#advance-choices');
+    function showChoices(subclassName = '') {
+      const choice = levelChoices(classes[Number(classField.value)], subclassName);
+      choicesRoot.innerHTML = `
+        ${choice.subclasses.length ? `<label>Subclass<select name="subclass" required>${emptyOption}
+          ${options(choice.subclasses.map(subclass => subclass.name))}</select></label>` : ''}
+        ${choice.features.length ? `<ul>${choice.features.map(feature => `<li>${escape(feature.name)}</li>`).join('')}</ul>` : ''}
+        ${choice.choices.map((feature, index) => `<label>${escape(feature.label)}<select name="feature-${index}" required>
+          ${emptyOption}${options(feature.options.map(option => option.name))}</select></label>`).join('')}
+        ${choice.improvement ? `<p>Choose an ability score improvement or a feat you qualify for.</p>
+          <label>Feat (optional)<select name="feat"><option value="">Ability score improvement</option>
+          ${options(rules.feats.filter(feat => feat.category === 'General' ||
+            (feat.category === 'Epic Boon' && Number(read().character.level) >= 18)).map(feat => feat.name))}</select></label>
+          <label>First ability<select name="first">${emptyOption}${options(abilities)}</select></label>
+          <label>Second ability (optional)<select name="second"><option value="">Give first ability +2</option>${options(abilities)}</select></label>` : ''}`;
+      if (form.elements.subclass) {
+        form.elements.subclass.value = subclassName;
+        form.elements.subclass.onchange = event => showChoices(event.target.value);
+      }
+    }
+    classField.onchange = () => showChoices();
+    showChoices();
+    submit('#sheet-advance', data => change(row => advanceCharacter(row, rules, Number(data.get('classIndex')), {
+      subclass: data.get('subclass'), feat: data.get('feat'), first: data.get('first'), second: data.get('second'),
+      features: [...data.entries()].filter(([name]) => name.startsWith('feature-')).map(([, value]) => value)
+    }, sheetData(row).hp)));
+  }
+
   function render(resetScroll = false) {
     const record = read();
     const { profile, hp, slots, spells, journal } = sheetData(record);
+    const classes = resolveClasses(record.character, rules);
     const previousScroll = body.scrollTop;
     const previousNavScroll = nav.scrollLeft;
     nav.innerHTML = sections.map(name => `<button type="button" data-section="${name}"
@@ -201,6 +239,15 @@ export function openCharacterSheet(dialog, read, update) {
       const proficiency = 2 + Math.floor((xp.level - 1) / 4);
       body.innerHTML = `
         <p class="muted">${[profile.race, profile.class, `Level ${xp.level}`, profile.background].filter(Boolean).map(escape).join(' · ')}</p>
+        <details><summary>Edit character</summary>
+          <form id="sheet-edit"><label>Name<input name="name" maxlength="120" required value="${escape(record.character.name)}"></label>
+          <label>Background<input name="background" maxlength="100" value="${escape(profile.background)}"></label>
+          <label>Speed (ft)<input name="speed" type="number" min="0" value="${escape(profile.speed)}"></label>
+          <label>Armor class (optional)<input name="ac" type="number" min="0" max="99" value="${escape(profile.ac)}"></label>
+          <label>Maximum HP<input name="hpMax" type="number" min="1" value="${hp.max || ''}"></label>
+          <div class="sheet-stats">${abilities.map(ability => `<label>${ability}<input name="${ability}" type="number" min="1" max="30" value="${escape(profile.stats?.[ability])}"></label>`).join('')}</div>
+          <button>Save changes</button></form>
+        </details>
         <h3>Ability scores</h3>
         <div class="sheet-stats">${abilities.map(ability => {
           const score = Number(profile.stats?.[ability]);
@@ -217,7 +264,11 @@ export function openCharacterSheet(dialog, read, update) {
         <h3>Experience</h3>
         <form id="sheet-xp"><label>Total XP<input name="xp" type="number" inputmode="numeric" min="0" required value="${xp.total}"></label>
           <button>Save XP</button></form>
-        <p class="muted">${xp.next === null ? 'Maximum level' : xp.ready ? 'Ready to level up' : `${xp.needed} XP to level ${xp.level + 1}`}</p>`;
+        <p class="muted">${xp.next === null ? 'Maximum level' : xp.ready ? 'Ready to level up' : `${xp.needed} XP to level ${xp.level + 1}`}</p>
+        ${xp.level < 20 && classes.length ? `<details><summary>Level up to ${xp.level + 1}</summary>
+          <form id="sheet-advance"><label>Class<select name="classIndex">${classes.map(({entry}, index) =>
+            `<option value="${index}">${escape(entry.name)} → ${Number(entry.level) + 1}</option>`).join('')}</select></label>
+          <div id="advance-choices"></div><button>Apply level-up</button></form></details>` : ''}`;
       body.querySelectorAll('[data-roll]').forEach(button => {
         button.onclick = () => {
           const roll = 1 + Math.floor(Math.random() * 20);
@@ -226,13 +277,65 @@ export function openCharacterSheet(dialog, read, update) {
         };
       });
       submit('#sheet-xp', data => change(row => { row.character.xp = integer(data.get('xp')); }));
+      submit('#sheet-edit', data => change(row => {
+        const name = data.get('name').trim();
+        if (!name) throw Error('Enter a character name.');
+        row.character.name = name;
+        const values = { background: data.get('background').trim(), speed: data.get('speed'), ac: data.get('ac'),
+          stats: { ...profile.stats } };
+        for (const ability of abilities) {
+          const value = data.get(ability);
+          if (value !== '') values.stats[ability] = Number(value);
+          else delete values.stats[ability];
+        }
+        Object.assign(row.character, values);
+        if (row.character.sheet) Object.assign(row.character.sheet, values);
+        if (data.get('hpMax') !== '') {
+          const max = Number(data.get('hpMax'));
+          row.inventory.hp = { ...hp, max, current: Math.min(max, hp.current) };
+          row.inventory.hpMax = max;
+        }
+      }));
+      bindAdvancement(classes);
     } else if (section === 'Combat') {
+      const dice = hitDice(record, rules);
+      const bonus = proficiencyBonus(record.character.level);
+      const initiative = modifier(Number(profile.stats?.DEX) || 10);
+      const casters = classes.filter(({classData}) => classData.spellAbility);
+      const attacks = record.inventory.attacks ?? [];
       body.innerHTML = `
+        <div class="sheet-stats">
+          <div>Armor class<strong>${escape(profile.ac || (profile.stats?.DEX != null ? 10 + initiative : '—'))}</strong><small>${profile.ac ? 'Set on sheet' : 'Unarmored baseline'}</small></div>
+          <button type="button" id="sheet-initiative">Initiative<strong>${signed(initiative)}</strong></button>
+          <div>Proficiency<strong>${signed(bonus)}</strong></div>
+        </div>
+        ${casters.map(({classData}) => {
+          const ability = classData.spellAbility.toUpperCase();
+          const attack = bonus + modifier(Number(profile.stats?.[ability]) || 10);
+          return `<p>${escape(classData.name)} · Spell attack ${signed(attack)} · Save DC ${8 + attack}</p>`;
+        }).join('')}
+        <h3>Weapon attacks</h3>
+        ${attacks.map((attack, index) => `<article><strong>${escape(attack.name)}</strong>
+          <button type="button" data-attack="${index}">Roll attack</button>
+          <button type="button" data-remove-attack="${index}">Remove</button></article>`).join('')}
+        <details><summary>Set up a weapon attack</summary><form id="sheet-attack">
+          <label>Attack name<input name="name" required maxlength="80"></label>
+          <label>Ability<select name="ability">${options(abilities)}</select></label>
+          <label>Damage dice<input name="damage" required pattern="[1-9][0-9]?d(4|6|8|10|12|20)" placeholder="1d8"></label>
+          <label><input name="proficient" type="checkbox" checked> Add proficiency to attack</label>
+          <button>Add attack</button></form></details>
+
         <h3>Hit points</h3><p><strong>${hp.current} / ${hp.max}</strong> HP · ${hp.temp} temporary</p>
         <progress aria-label="Hit points" value="${hp.current}" max="${hp.max || 1}"></progress>
         <form id="sheet-hp"><label>Amount<input name="amount" type="number" inputmode="numeric" min="0" value="1" required></label>
           <div class="sheet-actions"><button name="action" value="damage">Damage</button>
           <button name="action" value="heal">Heal</button><button name="action" value="temp">Set temp HP</button></div></form>
+        <h3>Rest</h3>
+        <form id="sheet-short-rest">
+          ${dice.map(({sides, max, used}) => `<label>d${sides} Hit Dice to spend (${max - used} available)
+            <input name="d${sides}" type="number" min="0" max="${max - used}" value="0"></label>`).join('')}
+          <button>Short rest</button>
+        </form>
         <button id="sheet-rest" type="button">Long rest</button>
         <h3>Conditions</h3>
         <ul>${(record.inventory.conditions ?? []).map((value, index) => `<li>${escape(value)}
@@ -256,10 +359,58 @@ export function openCharacterSheet(dialog, read, update) {
         }
         row.inventory.hp = health;
       }));
+      body.querySelector('#sheet-initiative').onclick = () => {
+        const die = roll(20);
+        status.textContent = `Initiative ${die + initiative} (d20: ${die}, modifier: ${signed(initiative)})`;
+      };
+      submit('#sheet-attack', data => change(row => {
+        const name = data.get('name').trim();
+        if (!name) throw Error('Enter an attack name.');
+        (row.inventory.attacks ??= []).push({
+          name, ability: data.get('ability'), damage: data.get('damage'), proficient: data.has('proficient')
+        });
+      }));
+      body.querySelectorAll('[data-attack]').forEach(button => {
+        button.onclick = () => {
+          const attack = attacks[Number(button.dataset.attack)];
+          const damage = /^(\d{1,2})d(4|6|8|10|12|20)$/.exec(attack.damage);
+          if (!damage) return;
+          const mod = modifier(Number(profile.stats?.[attack.ability]) || 10);
+          const die = roll(20);
+          const damageRoll = Array.from({ length: Number(damage[1]) * (die === 20 ? 2 : 1) },
+            () => roll(Number(damage[2]))).reduce((total, value) => total + value, 0);
+          const outcome = die === 20 ? 'Natural 20' : die === 1 ? 'Natural 1' : `d20: ${die}`;
+          status.textContent = `${attack.name}: ${die + mod + (attack.proficient ? bonus : 0)} to hit (${outcome}) · ${Math.max(0, damageRoll + mod)} damage`;
+        };
+      });
+      body.querySelectorAll('[data-remove-attack]').forEach(button => {
+        button.onclick = () => change(row => row.inventory.attacks.splice(Number(button.dataset.removeAttack), 1));
+      });
+      submit('#sheet-short-rest', data => {
+        let healed = 0;
+        let complete = false;
+        change(row => {
+          const health = sheetData(row).hp;
+          const constitution = modifier(Number(profile.stats?.CON) || 10);
+          for (const { sides, max, used } of hitDice(row, rules)) {
+            const spent = Math.min(max - used, integer(data.get(`d${sides}`)));
+            if (spent) {
+              (row.inventory.hitDiceUsed ??= {})[sides] = used + spent;
+              for (let i = 0; i < spent; i++) healed += Math.max(0, roll(sides) + constitution);
+            }
+          }
+          healed = Math.min(health.max - health.current, healed);
+          row.inventory.hp = { ...health, current: health.current + healed };
+          for (const slot of row.inventory.spellSlots ?? []) if (slot.regainOnShortRest) slot.used = 0;
+          complete = true;
+        });
+        if (complete) status.textContent = `Short rest complete. Recovered ${healed} HP.`;
+      });
       body.querySelector('#sheet-rest').onclick = () => change(row => {
         const health = sheetData(row).hp;
         row.inventory.hp = { ...health, current: health.max, temp: 0 };
         for (const slot of row.inventory.spellSlots ?? []) slot.used = 0;
+        row.inventory.hitDiceUsed = {};
       });
       submit('#sheet-condition', data => change(row => {
         const condition = data.get('condition').trim();

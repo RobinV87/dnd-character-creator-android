@@ -250,3 +250,12 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   background: #111820;
   color: var(--accent);
 }
+
+.sheet-body input[type="checkbox"] {
+  display: inline-block;
+  width: 20px;
+  min-height: auto;
+  vertical-align: middle;
+  margin: 0 6px 0 0;
+  accent-color: var(--accent);
+}
