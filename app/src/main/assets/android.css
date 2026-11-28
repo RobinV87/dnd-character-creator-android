@@ -166,3 +166,26 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .sheet-note { white-space: pre-wrap; }
 .sheet-status { margin: 0; padding: 8px 16px; background: var(--surface); color: var(--accent); }
 .sheet-status:empty { display: none; }
+
+.sheet-body select {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.sheet-catalog-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+}
+.sheet-catalog-entry p { margin: 0; }
+.sheet-catalog-entry button { grid-column: 2; grid-row: 1 / span 2; }
+#catalog-more { margin-top: 12px; }

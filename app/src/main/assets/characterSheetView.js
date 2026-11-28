@@ -11,6 +11,20 @@ const integer = (value, fallback = 0) => {
   return Number.isSafeInteger(number) && number >= 0 ? number : fallback;
 };
 
+const catalogCache = new Map();
+const nameKey = name => String(name ?? '').trim().toLowerCase();
+const spellLevel = level => Number(level) === 0 ? 'Cantrip' : `Level ${level}`;
+
+async function loadCatalog(kind) {
+  if (!catalogCache.has(kind)) {
+    const filename = kind === 'item' ? 'itemLibrary.json' : 'spellLibrary.json';
+    const response = await fetch('/' + filename);
+    if (!response.ok) throw Error('Could not load the catalog.');
+    catalogCache.set(kind, await response.json());
+  }
+  return catalogCache.get(kind);
+}
+
 function sheetData(record) {
   const { character, inventory } = record;
   const profile = { ...character, ...character.sheet };
@@ -52,6 +66,112 @@ export function openCharacterSheet(dialog, read, update) {
       render();
     } catch (error) {
       status.textContent = error.message || 'Could not save the change.';
+    }
+  }
+
+  async function openCatalog(kind) {
+    const isItem = kind === 'item';
+    body.innerHTML = `
+      <button type="button" id="sheet-catalog-back">Back to ${section.toLowerCase()}</button>
+      <h3>${isItem ? 'Item catalog' : 'Spell catalog'}</h3>
+      <form class="sheet-catalog-filters">
+        <label>Search ${isItem ? 'items' : 'spells'}<input type="search" name="query" autocomplete="off"></label>
+        <label>${isItem ? 'Category' : 'Spell level'}<select name="filter"><option value="">All</option></select></label>
+        ${isItem ? '<label>Quantity<input type="number" name="quantity" min="1" value="1" required inputmode="numeric"></label>' : ''}
+      </form>
+      <p class="muted" id="catalog-count" role="status">Loading catalog…</p>
+      <div id="catalog-results"></div>
+      <button type="button" id="catalog-more" hidden>Show more</button>`;
+    body.scrollTop = 0;
+    status.textContent = '';
+    const back = body.querySelector('#sheet-catalog-back');
+    back.onclick = () => {
+      status.textContent = '';
+      render(true);
+      body.querySelector('#sheet-browse')?.focus({ preventScroll: true });
+    };
+    const form = body.querySelector('form');
+    form.onsubmit = event => event.preventDefault();
+    const filter = form.elements.filter;
+    const query = form.elements.query;
+    const quantity = form.elements.quantity;
+    const results = body.querySelector('#catalog-results');
+    const count = body.querySelector('#catalog-count');
+    const more = body.querySelector('#catalog-more');
+    const pageSize = 30;
+    let matches = [];
+
+    const filterValue = entry => isItem ? entry.category : String(entry.level);
+
+    function appendPage() {
+      const offset = results.childElementCount;
+      for (const entry of matches.slice(offset, offset + pageSize)) {
+        const article = document.createElement('article');
+        article.className = 'sheet-catalog-entry';
+        const title = document.createElement('strong');
+        title.textContent = entry.name;
+        const info = document.createElement('p');
+        info.className = 'muted';
+        info.textContent = isItem
+          ? [entry.category, entry.rarity, entry.weight > 0 ? `${entry.weight} lb` : '', entry.value > 0 ? `${entry.value} gp` : ''].filter(Boolean).join(' · ')
+          : [spellLevel(entry.level), entry.school, entry.castingTime].filter(Boolean).join(' · ');
+        const add = document.createElement('button');
+        add.type = 'button';
+        const alreadyKnown = () => (read().inventory.spells ?? []).some(spell => nameKey(spell.name) === nameKey(entry.name));
+        const markAdded = () => {
+          add.disabled = true;
+          add.textContent = 'In spellbook';
+        };
+        add.textContent = 'Add';
+        add.setAttribute('aria-label', `Add ${entry.name}`);
+        if (!isItem && alreadyKnown()) markAdded();
+        add.onclick = () => {
+          if (quantity && !quantity.reportValidity()) return;
+          try {
+            if (!isItem && alreadyKnown()) {
+              markAdded();
+              return;
+            }
+            update(row => {
+              if (isItem) {
+                const amount = integer(quantity.value, 1);
+                (row.inventory.items ??= []).push({ ...entry, quantity: amount });
+              } else {
+                (row.inventory.spells ??= []).push({ ...entry });
+              }
+            });
+            if (!isItem) markAdded();
+            status.textContent = `Added ${entry.name}.`;
+          } catch (error) {
+            status.textContent = error.message || 'Could not save the change.';
+          }
+        };
+        article.append(title, info, add);
+        results.append(article);
+      }
+      more.hidden = results.childElementCount >= matches.length;
+    }
+
+    try {
+      const entries = await loadCatalog(kind);
+      if (!back.isConnected || !dialog.open) return;
+      const filters = [...new Set(entries.map(filterValue).filter(Boolean))].sort((a, b) =>
+        isItem ? a.localeCompare(b) : Number(a) - Number(b));
+      for (const value of filters) filter.add(new Option(isItem ? value : spellLevel(value), value));
+      const refresh = () => {
+        const term = nameKey(query.value);
+        matches = entries.filter(entry => (!filter.value || filter.value === filterValue(entry))
+          && nameKey(entry.name).includes(term));
+        results.replaceChildren();
+        count.textContent = matches.length ? `${matches.length} results` : 'No matching entries.';
+        appendPage();
+      };
+      query.oninput = refresh;
+      filter.onchange = refresh;
+      more.onclick = appendPage;
+      refresh();
+    } catch {
+      if (back.isConnected) count.textContent = 'Could not load the catalog. Go back and try again.';
     }
   }
 
@@ -156,15 +276,16 @@ export function openCharacterSheet(dialog, read, update) {
         });
       });
     } else if (section === 'Inventory') {
-      body.innerHTML = `<h3>Equipment</h3>
+      body.innerHTML = `<h3>Equipment</h3><button type="button" id="sheet-browse">Browse items</button>
         <p class="muted">${Object.entries(record.inventory.currency ?? {}).map(([coin, amount]) => `${escape(amount)} ${escape(coin)}`).join(' · ')}</p>
         ${items.map((item, index) => `<article><strong>${escape(item.name)} × ${escape(item.quantity ?? 1)}</strong>
           ${item.description ? `<p class="muted">${escape(item.description)}</p>` : ''}
           <button type="button" data-item="${index}">${item.equipped ? 'Unequip' : 'Equip'}</button>
           <button type="button" data-remove-item="${index}">Remove</button></article>`).join('') || '<p>No items yet.</p>'}
-        <form id="sheet-item"><label>Item name<input name="name" maxlength="100" required></label>
+        <form id="sheet-item"><h3>Add a custom item</h3><label>Item name<input name="name" maxlength="100" required></label>
           <label>Quantity<input type="number" name="quantity" min="1" value="1" inputmode="numeric" required></label>
           <button>Add item</button></form>`;
+      body.querySelector('#sheet-browse').onclick = () => openCatalog('item');
       submit('#sheet-item', data => change(row => {
         const name = data.get('name').trim();
         if (name) (row.inventory.items ??= []).push({ name, quantity: integer(data.get('quantity'), 1) });
@@ -182,10 +303,12 @@ export function openCharacterSheet(dialog, read, update) {
         };
       });
     } else if (section === 'Spellbook') {
-      body.innerHTML = `<h3>Known spells</h3>${spells.map(spell => `<details>
+      body.innerHTML = `<h3>Known spells</h3><button type="button" id="sheet-browse">Browse spells</button>${spells.map(spell => `<details>
         <summary>${escape(spell.name)} · ${Number(spell.level) === 0 ? 'Cantrip' : `Level ${escape(spell.level)}`}</summary>
-        <p class="muted">${[spell.school, spell.castingTime, spell.range, spell.duration, spell.components].filter(Boolean).map(escape).join(' · ')}</p>
+        <p class="muted">${[spell.school, spell.castingTime, spell.range, spell.duration, Array.isArray(spell.components) ? spell.components.join(', ') : spell.components, spell.concentration ? 'Concentration' : '', spell.ritual ? 'Ritual' : ''].filter(Boolean).map(escape).join(' · ')}</p>
+        ${spell.material ? `<p>Materials: ${escape(spell.material)}</p>` : ''}
         <p class="sheet-note">${escape(spell.description)}</p></details>`).join('') || '<p>No spells known yet.</p>'}`;
+      body.querySelector('#sheet-browse').onclick = () => openCatalog('spell');
     } else {
       body.innerHTML = `<h3>Journal</h3><form id="sheet-journal">
         <label>New entry<textarea name="text" maxlength="4000" rows="4" required></textarea></label><button>Add entry</button>
