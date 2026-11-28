@@ -660,7 +660,7 @@ export async function openCharacterCreator(viewer) {
           (s) =>
             `<label style="display:flex;gap:6px;align-items:baseline;width:auto" data-spell-name="${esc(s.name.toLowerCase())}"><input type="checkbox" name="${name}" value="${esc(s.name)}" ${picks.includes(s.name) ? "checked" : ""}> <span>${esc(s.name)} <small class="muted">(${s.level === 0 ? "cantrip" : "lvl " + s.level})</small></span></label>`,
         )
-        .join("")}</div><p class="muted">Chosen ${picks.length} / ${cap}.</p>`;
+        .join("")}</div><p class="muted" data-spell-count="${name}" aria-live="polite">Chosen ${picks.length} / ${cap}.</p>`;
     const picker = (predicate, picks, name, cap) => {
       const filtered = eligible(predicate);
       const unknown = unclassified(predicate);
@@ -886,6 +886,7 @@ export async function openCharacterCreator(viewer) {
   }
 
   function bindSpellChecklist(name, cap, target) {
+    const counters = dialog.querySelectorAll(`[data-spell-count="${name}"]`);
     dialog.querySelectorAll(`[name="${name}"]`).forEach(
       (cb) =>
         (cb.onchange = () => {
@@ -896,6 +897,7 @@ export async function openCharacterCreator(viewer) {
           }
           target.length = 0;
           target.push(...checked.map((c) => c.value));
+          for (const counter of counters) counter.textContent = `Chosen ${target.length} / ${cap}.`;
         }),
     );
   }
