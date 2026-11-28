@@ -693,6 +693,15 @@
 "source":"dmg-equipment"
 },
 {
+"name":"Bag of Holding",
+"category":"equipment",
+"weight":15,
+"value":null,
+"rarity":"uncommon",
+"description":"This magic bag weighs 15 lb regardless of its contents. It holds up to 500 lb and 64 cubic feet. Retrieving an item takes an action.",
+"source":"SRD"
+},
+{
 "name":"Bag of Sand",
 "category":"loot",
 "weight":0.5,
