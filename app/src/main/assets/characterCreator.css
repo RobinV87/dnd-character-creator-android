@@ -145,3 +145,17 @@
 
 #character-creator-dialog .cc-abilities { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #character-creator-dialog [data-spell-name][hidden] { display: none !important; }
+
+#character-creator-dialog .cc-choice-list {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 8px;
+  scroll-margin-block: 12px;
+}
+#character-creator-dialog .cc-change-choice {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-bottom: 8px;
+}
+#character-creator-dialog .cc-choice-list > label[hidden],
+#character-creator-dialog .cc-change-choice[hidden] { display: none !important; }

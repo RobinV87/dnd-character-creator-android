@@ -436,6 +436,68 @@ export async function openCharacterCreator(viewer) {
     review: "Review character",
   };
 
+  let selectedGroup = null;
+
+  function collapseChoiceLists() {
+    const groups = new Map();
+    for (const radio of dialog.querySelectorAll('#cc-form input[type="radio"]')) {
+      const label = radio.closest('label');
+      if (!label || (!label.classList.contains('panel') && !radio.name.startsWith('equip-'))) continue;
+      if (!groups.has(radio.name)) groups.set(radio.name, []);
+      groups.get(radio.name).push({ radio, label });
+    }
+
+    for (const [name, choices] of groups) {
+      if (choices.length < 2) continue;
+      const first = choices[0].label;
+      const group = document.createElement('div');
+      group.className = 'cc-choice-list';
+      group.id = 'cc-choices-' + name;
+      first.before(group);
+      group.append(...choices.map(({ label }) => label));
+
+      const change = document.createElement('button');
+      change.type = 'button';
+      change.className = 'cc-change-choice';
+      change.setAttribute('aria-controls', group.id);
+      group.after(change);
+
+      function setExpanded(expanded) {
+        for (const { radio, label } of choices) label.hidden = !expanded && !radio.checked;
+        change.textContent = expanded ? 'Show selection' : 'Change';
+        change.setAttribute('aria-expanded', String(expanded));
+      }
+
+      change.hidden = !choices.some(({ radio }) => radio.checked);
+      setExpanded(change.hidden);
+      change.onclick = () => setExpanded(change.getAttribute('aria-expanded') === 'false');
+
+      for (const { radio } of choices) {
+        const update = radio.onchange;
+        radio.onchange = event => {
+          selectedGroup = name;
+          update?.call(radio, event);
+          if (group.isConnected) {
+            selectedGroup = null;
+            change.hidden = false;
+            setExpanded(false);
+            group.scrollIntoView({ block: 'nearest' });
+            change.focus({ preventScroll: true });
+          }
+        };
+      }
+    }
+
+    if (selectedGroup !== null) {
+      const group = document.getElementById('cc-choices-' + selectedGroup);
+      selectedGroup = null;
+      if (group) {
+        group.scrollIntoView({ block: 'nearest' });
+        group.nextElementSibling.focus({ preventScroll: true });
+      }
+    }
+  }
+
   function render() {
     const stepsList = STEPS();
     const changedStep = renderedStep !== step;
@@ -473,6 +535,7 @@ export async function openCharacterCreator(viewer) {
     if (!dialog.open) dialog.showModal();
     bindStep(stepsList);
     dialog.querySelector('.cc-workspace').scrollTop = scrollTop;
+    collapseChoiceLists();
     if (changedStep) dialog.querySelector('#cc-title').focus({ preventScroll: true });
 
     dialog.querySelector('#cc-close').onclick = () => dialog.close();
