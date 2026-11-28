@@ -1,6 +1,6 @@
 # Standalone Android Character Creator
 
-Android Studio project containing The Basement's character creator and bundled rule data. Runs without a server or internet connection. Characters are stored on the device; view and share their JSON from the home screen. It does not sync with The Basement, and it does not provide a full editable character sheet or resume unfinished drafts. Uninstalling the app can remove local characters; share them as a backup first.
+Android Studio project containing The Basement's character creator and bundled rule data. Runs without a server or internet connection. Characters are stored on the device; open an offline character sheet or share their JSON from the home screen. It does not sync with The Basement, and unfinished creator drafts are not retained. Uninstalling the app can remove local characters; share them as a backup first.
 
 ## Build and install
 

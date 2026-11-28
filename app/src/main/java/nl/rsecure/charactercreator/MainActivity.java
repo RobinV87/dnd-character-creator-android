@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
       + " if (!dialog) return false;"
       + " const close = dialog.querySelector('#cc-close');"
       + " const previous = dialog.querySelector('#cc-back');"
-      + " (previous || close)?.click(); return true; })()",
+      + " if (previous || close) (previous || close).click(); else dialog.close(); return true; })()",
       handled -> { if ("false".equals(handled)) super.onBackPressed(); });
  }
 }

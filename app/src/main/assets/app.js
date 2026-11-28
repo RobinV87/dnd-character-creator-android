@@ -1,3 +1,4 @@
+import { openCharacterSheet } from './characterSheetView.js';
 import { openCharacterCreator } from './characterCreator.js';
 const key = 'standalone-characters-v1';
 const read = () => JSON.parse(localStorage.getItem(key) || '{}');
@@ -30,8 +31,23 @@ function render() {
   const title=document.createElement('h2'); title.textContent=data.character.name; card.append(title);
   const summary=document.createElement('p'); summary.textContent=[data.character.race, data.character.class, 'Level ' + data.character.level].filter(Boolean).join(' · '); card.append(summary);
   const actions = document.createElement('div'); actions.className = 'card-actions'; card.append(actions);
-  const view=document.createElement('button'); view.className='text-button'; view.textContent='Details'; view.onclick=()=>{ const pre=card.querySelector('pre'); if(pre){pre.remove();return} const el=document.createElement('pre'); el.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere'; el.textContent=JSON.stringify(data,null,2); card.append(el); }; actions.append(view);
-  const share=document.createElement('button'); share.className='text-button'; share.textContent='Share'; share.onclick=()=>AndroidShare.share(JSON.stringify(data,null,2)); actions.append(share);
+  const view = document.createElement('button');
+  view.className = 'text-button';
+  view.textContent = 'Open sheet';
+  view.onclick = () => openCharacterSheet(
+    document.querySelector('#character-sheet'),
+    () => read()[slug],
+    (mutator) => {
+      const current = read();
+      mutator(current[slug]);
+      write(current);
+    }
+  );
+  actions.append(view);
+  const share=document.createElement('button'); share.className='text-button'; share.textContent='Share'; share.onclick=()=>{
+    const { character, inventory } = read()[slug];
+    AndroidShare.share(JSON.stringify({ character, inventory }, null, 2));
+  }; actions.append(share);
   const del=document.createElement('button'); del.className='text-button'; del.textContent='Delete'; del.onclick=()=>{if(confirm('Delete ' + data.character.name + '?')){const current=read();delete current[slug];write(current);render()}}; actions.append(del); root.append(card);
  }
 }
