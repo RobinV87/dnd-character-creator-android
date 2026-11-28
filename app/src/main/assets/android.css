@@ -272,3 +272,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   color: inherit;
   font: inherit;
 }
+
+.sidekick-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}

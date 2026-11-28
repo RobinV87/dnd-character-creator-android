@@ -1,3 +1,4 @@
+import { showSidekicks } from './sidekicks.js';
 import { xpTrack } from './dndXp.js';
 import { showInventory } from './inventoryStorage.js';
 import { abilities, advanceCharacter, hitDice, levelChoices, proficiencyBonus, resolveClasses } from './sheetProgression.js';
@@ -47,7 +48,8 @@ function sheetData(record) {
 export function openCharacterSheet(dialog, read, update, rules) {
   let section = 'Overview';
   const expandedLocations = new Set(['']);
-  const sections = ['Overview', 'Combat', 'Inventory', 'Spellbook', 'Journal'];
+  const expandedSidekicks = new Set();
+  const sections = ['Overview', 'Combat', 'Sidekicks', 'Inventory', 'Spellbook', 'Journal'];
   dialog.innerHTML = `
     <header><div><p class="muted">Character sheet</p><h2 id="sheet-title"></h2></div>
       <button type="button" id="sheet-close" aria-label="Close character sheet">×</button></header>
@@ -427,6 +429,8 @@ export function openCharacterSheet(dialog, read, update, rules) {
           slot.used = Math.max(0, Math.min(slot.max, integer(slot.used) + Number(button.dataset.delta)));
         });
       });
+    } else if (section === 'Sidekicks') {
+      showSidekicks(body, record.inventory.sidekicks ?? [], change, expandedSidekicks);
     } else if (section === 'Inventory') {
       showInventory(body, record, change, () => openCatalog('item'), expandedLocations);
     } else if (section === 'Spellbook') {

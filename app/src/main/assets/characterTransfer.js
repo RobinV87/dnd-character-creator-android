@@ -1,3 +1,5 @@
+import { validSidekicks } from './sidekicks.js';
+
 const format = 'character-creator';
 const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const slugify = value => value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -39,6 +41,7 @@ export function readCharacterFile(text) {
     }
     inventory[key] = entries;
   }
+  if (!validSidekicks(inventory.sidekicks)) throw Error('This character file has invalid sidekicks.');
   if (inventory.attacks != null && (!Array.isArray(inventory.attacks) || !inventory.attacks.every(attack =>
     isRecord(attack) && typeof attack.name === 'string' && typeof attack.damage === 'string'))) {
     throw Error('This character file has invalid attacks.');
