@@ -1,0 +1,980 @@
+// A guided character creator — Phase 2 added leveling (subclasses, ASI,
+// features to any level). Phase 3 adds spellcasting (slots, cantrips,
+// known/prepared spells). Phase 4 adds multiclassing (up to two classes)
+// and feats as an alternative to an ability-score improvement. Race,
+// class, and background data comes from characterCreatorData.json; spells
+// and feats from spellLibrary.json/featLibrary.json — all three built from
+// this server's own Foundry compendiums (see ASSETS.md).
+//
+// Self-contained like characterSheetView.js/diceTray.js: its own dialog,
+// notify, and small helpers, so it works unmodified from both the Table
+// hub (styles.css) and anywhere else it's mounted later (a different
+// stylesheet, different tokens).
+const esc = (v) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+const slugify = (v) =>
+  String(v).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+
+let ownDialog;
+function getDialog() {
+  return (
+    (ownDialog ||= (() => {
+      const d = document.createElement("dialog");
+      d.id = "character-creator-dialog";
+      d.setAttribute('aria-labelledby', 'cc-title');
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = '/characterCreator.css';
+      document.head.append(css);
+      document.body.append(d);
+      return d;
+    })())
+  );
+}
+function notify(message) {
+  const existing = document.querySelector("#notice");
+  if (existing) {
+    existing.textContent = message;
+    return;
+  }
+  alert(message);
+}
+async function api(url, method = "GET", body) {
+  const files = {"/api/character-creator-data":"characterCreatorData.json", "/api/spell-library":"spellLibrary.json", "/api/feat-library":"featLibrary.json"};
+  if (files[url]) { const response = await fetch('/' + files[url]); if (!response.ok) throw Error('Could not load rule data'); return response.json(); }
+  return window.localApi(url, method, body);
+}
+const post = (url, body) => api(url, "POST", body);
+
+const ABILS = ["str", "dex", "con", "int", "wis", "cha"];
+const ABIL_LABEL = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" };
+const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
+const SKILL_ABILITY = {
+  Acrobatics: "dex", "Animal Handling": "wis", Arcana: "int", Athletics: "str",
+  Deception: "cha", History: "int", Insight: "wis", Intimidation: "cha",
+  Investigation: "int", Medicine: "wis", Nature: "int", Perception: "wis",
+  Performance: "cha", Persuasion: "cha", Religion: "int", "Sleight of Hand": "dex",
+  Stealth: "dex", Survival: "wis",
+};
+const HIT_DIE_MAX = { d6: 6, d8: 8, d10: 10, d12: 12 };
+const mod = (score) => Math.floor((score - 10) / 2);
+const signed = (n) => (n >= 0 ? "+" + n : String(n));
+const MAX_CLASSES = 2;
+
+// Standard 5e slot/known/prepared tables — fixed rules, not extracted data.
+// Index 0 is level 1 throughout (a plain level-indexed array, 1-20).
+const FULL_CASTER_SLOTS = [
+  [2,0,0,0,0,0,0,0,0],[3,0,0,0,0,0,0,0,0],[4,2,0,0,0,0,0,0,0],[4,3,0,0,0,0,0,0,0],
+  [4,3,2,0,0,0,0,0,0],[4,3,3,0,0,0,0,0,0],[4,3,3,1,0,0,0,0,0],[4,3,3,2,0,0,0,0,0],
+  [4,3,3,3,1,0,0,0,0],[4,3,3,3,2,0,0,0,0],[4,3,3,3,2,1,0,0,0],[4,3,3,3,2,1,0,0,0],
+  [4,3,3,3,2,1,1,0,0],[4,3,3,3,2,1,1,0,0],[4,3,3,3,2,1,1,1,0],[4,3,3,3,2,1,1,1,0],
+  [4,3,3,3,2,1,1,1,1],[4,3,3,3,3,1,1,1,1],[4,3,3,3,3,2,1,1,1],[4,3,3,3,3,2,2,1,1],
+];
+const HALF_CASTER_SLOTS = [
+  [0,0,0,0,0],[2,0,0,0,0],[3,0,0,0,0],[3,0,0,0,0],[4,2,0,0,0],[4,2,0,0,0],[4,3,0,0,0],
+  [4,3,0,0,0],[4,3,2,0,0],[4,3,2,0,0],[4,3,3,0,0],[4,3,3,0,0],[4,3,3,1,0],[4,3,3,1,0],
+  [4,3,3,2,0],[4,3,3,2,0],[4,3,3,3,1],[4,3,3,3,1],[4,3,3,3,2],[4,3,3,3,2],
+];
+const PACT_MAGIC = [
+  {slots:1,level:1},{slots:2,level:1},{slots:2,level:2},{slots:2,level:2},{slots:2,level:3},
+  {slots:2,level:3},{slots:2,level:4},{slots:2,level:4},{slots:2,level:5},{slots:2,level:5},
+  {slots:3,level:5},{slots:3,level:5},{slots:3,level:5},{slots:3,level:5},{slots:3,level:5},
+  {slots:3,level:5},{slots:4,level:5},{slots:4,level:5},{slots:4,level:5},{slots:4,level:5},
+];
+// Third-caster (Eldritch Knight / Arcane Trickster) progression — used
+// generically for any class tagged spellcasting:"third", not just those two.
+const THIRD_CASTER_SLOTS = [
+  [0,0,0,0],[0,0,0,0],[2,0,0,0],[3,0,0,0],[3,0,0,0],[3,0,0,0],[4,2,0,0],[4,2,0,0],
+  [4,2,0,0],[4,3,0,0],[4,3,0,0],[4,3,0,0],[4,3,2,0],[4,3,2,0],[4,3,2,0],[4,3,3,0],
+  [4,3,3,0],[4,3,3,0],[4,3,3,1],[4,3,3,1],
+];
+const THIRD_CANTRIPS_KNOWN = [0,0,2,2,2,2,2,2,2,3,3,3,3,3,3,3,3,3,3,3];
+const THIRD_SPELLS_KNOWN =  [0,0,3,4,4,4,5,6,6,7,8,8,9,10,10,11,11,11,12,13];
+// A generic cantrip schedule for a homebrew full-caster this app has no
+// specific table for — matches the standard Wizard/Cleric shape, the most
+// common one among full casters.
+const GENERIC_FULL_CANTRIPS = [3,3,3,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5];
+const CANTRIPS_KNOWN = {
+  Bard:      [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4],
+  Cleric:    [3,3,3,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5],
+  Druid:     [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4],
+  Sorcerer:  [4,4,4,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6],
+  Wizard:    [3,3,3,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5],
+  Warlock:   [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4],
+  Artificer: [2,2,2,2,2,2,2,2,2,3,3,3,3,4,4,4,4,4,4,4],
+};
+const SPELLS_KNOWN = {
+  Bard:     [4,5,6,7,8,9,10,11,12,14,15,15,16,18,19,19,20,22,22,22],
+  Sorcerer: [2,3,4,5,6,7,8,9,10,11,12,12,13,13,14,14,15,15,15,15],
+  Warlock:  [2,3,4,5,6,7,8,9,10,10,11,11,12,12,13,13,14,14,15,15],
+  Ranger:   [0,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11],
+};
+// Prepared casters: their spellcasting ability, plus which of them use half
+// their class level (rounded down) rather than the full level — Paladin
+// and Artificer both do, everyone else here uses the whole level.
+const PREPARED_ABILITY = { Cleric: "wis", Druid: "wis", Wizard: "int", Paladin: "cha", Artificer: "int" };
+const HALF_LEVEL_PREPARED = new Set(["Paladin", "Artificer"]);
+
+function btn(text, id, cls = "") {
+  return `<button type="button" id="${id}" class="${cls}">${text}</button>`;
+}
+
+export async function openCharacterCreator(viewer) {
+  const [data, spellLibrary, featLibrary] = await Promise.all([
+    api("/api/character-creator-data"),
+    api("/api/spell-library"),
+    api("/api/feat-library"),
+  ]);
+  const residents = viewer.isAdmin ? await api("/api/residents") : [viewer.name];
+
+  const newClassEntry = () => ({
+    classIdx: null,
+    level: 1,
+    skillPicks: [],
+    classChoicePicks: {},
+    subclassIdx: null,
+    extraChoicePicks: {},
+    asiPicks: {}, // { [level]: { mode: "asi"|"feat", a1, a2, featIdx } }
+    cantripPicks: [],
+    spellPicks: [],
+  });
+
+  const draft = {
+    name: "",
+    player: viewer.isAdmin ? "" : viewer.name,
+    scoreMethod: "standard", // "standard" | "roll"
+    scores: {},
+    scoreAssignedIdx: {}, // ability -> index into the active pool (standard array or rolledScores) — indices, not values, so two equal rolls don't collide
+    rolledScores: [],
+    rollDetails: [], // parallel to rolledScores: the 4 dice behind each total, for a "13 (6+4+3, dropped 2)" style readout
+    raceIdx: null,
+    raceChoicePicks: [],
+    raceFeatureChoicePicks: {}, // choice index -> option index, for a race-level pick like Mousefolk's lineage
+    classes: [newClassEntry()],
+    backgroundIdx: null,
+    equipmentPicks: {},
+  };
+  let step = 0;
+  const dialog = getDialog();
+
+  function activeScorePool() {
+    return draft.scoreMethod === "roll" ? draft.rolledScores : STANDARD_ARRAY;
+  }
+  function rollAbilityScores() {
+    draft.rolledScores = [];
+    draft.rollDetails = [];
+    for (let i = 0; i < 6; i++) {
+      const dice = Array.from({ length: 4 }, () => 1 + Math.floor(Math.random() * 6)).sort((a, b) => a - b);
+      draft.rollDetails.push(dice);
+      draft.rolledScores.push(dice[1] + dice[2] + dice[3]);
+    }
+    draft.scoreAssignedIdx = {};
+    draft.scores = {};
+  }
+
+  function race() {
+    return draft.raceIdx == null ? null : data.races[draft.raceIdx];
+  }
+  function background() {
+    return draft.backgroundIdx == null ? null : data.backgrounds[draft.backgroundIdx];
+  }
+  // Every populated class slot, paired with its resolved class/subclass data
+  // — the unit everything from here on works with instead of a single class.
+  function classEntries() {
+    return draft.classes
+      .map((entry, idx) => (entry.classIdx == null ? null : { entry, idx, classData: data.classes[entry.classIdx] }))
+      .filter(Boolean)
+      .map((ce) => ({ ...ce, subclassData: subclassFor(ce) }));
+  }
+  function hasSubclassChoice(ce) {
+    return !!(ce.classData.subclassLevel && ce.entry.level >= ce.classData.subclassLevel && ce.classData.subclasses.length);
+  }
+  function subclassFor(ce) {
+    if (!hasSubclassChoice(ce)) return null;
+    return ce.entry.subclassIdx == null ? ce.classData.subclasses[0] : ce.classData.subclasses[ce.entry.subclassIdx];
+  }
+  function totalLevel() {
+    return draft.classes.reduce((s, c) => s + (c.classIdx == null ? 0 : c.level), 0) || 1;
+  }
+  function primary() {
+    return classEntries()[0] || null;
+  }
+  // Every ItemChoice a class/subclass grants above level 1 of THAT class,
+  // up to the level being built to — e.g. Champion's second Fighting Style
+  // pick at level 10. Level-1 choices are handled separately (existing UI).
+  function extraChoiceEntries(ce) {
+    const entries = [];
+    const collect = (source, choicesByLevel) => {
+      for (const [lvlStr, list] of Object.entries(choicesByLevel || {})) {
+        const lvl = Number(lvlStr);
+        if (lvl <= 1 || lvl > ce.entry.level) continue;
+        list.forEach((choice, idx) => entries.push({ key: `${source}-${lvl}-${idx}`, level: lvl, choice }));
+      }
+    };
+    collect("class", ce.classData.choicesByLevel);
+    collect("subclass", ce.subclassData?.choicesByLevel);
+    return entries.sort((a, b) => a.level - b.level);
+  }
+  function asiLevelsToShow(ce) {
+    return (ce.classData.asiLevels || []).filter((l) => l <= ce.entry.level);
+  }
+  // Read-only feature list for a class's levels above 1 (level 1 is shown
+  // inline with its own choices already). Extra-choice levels show the
+  // *picked* option here instead of the raw feature name, once made.
+  function higherLevelFeatures(ce) {
+    const out = [];
+    const collect = (byLevel) => {
+      for (const [lvlStr, list] of Object.entries(byLevel || {})) {
+        const lvl = Number(lvlStr);
+        if (lvl <= 1 || lvl > ce.entry.level) continue;
+        list.forEach((f) => out.push({ level: lvl, name: f.name, description: f.description }));
+      }
+    };
+    collect(ce.classData.featuresByLevel);
+    if (ce.subclassData) collect(ce.subclassData.featuresByLevel);
+    for (const entry of extraChoiceEntries(ce)) {
+      const optIdx = ce.entry.extraChoicePicks[entry.key];
+      if (optIdx != null) {
+        const picked = entry.choice.options[optIdx];
+        out.push({ level: entry.level, name: `${entry.choice.label}: ${picked.name}`, description: picked.description });
+      }
+    }
+    for (const [lvlStr, pick] of Object.entries(ce.entry.asiPicks)) {
+      if (pick.mode === "feat" && pick.featIdx != null) {
+        const feat = featLibrary[pick.featIdx];
+        if (feat) out.push({ level: Number(lvlStr), name: `Feat: ${feat.name}`, description: feat.description });
+      }
+    }
+    return out.sort((a, b) => a.level - b.level);
+  }
+  function scaleValueSummaries(ce) {
+    const tables = [...(ce.classData.scaleValues || []), ...(ce.subclassData?.scaleValues || [])];
+    return tables
+      .map((t) => {
+        const levels = Object.keys(t.scale).map(Number).filter((l) => l <= ce.entry.level);
+        if (!levels.length) return null;
+        const best = Math.max(...levels);
+        return { title: t.title, value: t.scale[best] };
+      })
+      .filter(Boolean);
+  }
+  const hitDieAvg = (die) => Math.ceil((((HIT_DIE_MAX[die] || 8) + 1) / 2));
+  // Multiclass HP (RAW): only the very first level your character ever
+  // took uses the max die; every level after — in any class — uses that
+  // class's fixed average. Single-class is just the level-1 case of this.
+  function computeHpMax(scores) {
+    const cm = mod(scores.con || 10);
+    let hp = 0, first = true;
+    for (const ce of classEntries()) {
+      for (let l = 1; l <= ce.entry.level; l++) {
+        if (first) {
+          hp += (HIT_DIE_MAX[ce.classData.hitDie] || 8) + cm;
+          first = false;
+        } else {
+          hp += Math.max(1, hitDieAvg(ce.classData.hitDie) + cm);
+        }
+      }
+    }
+    return Math.max(totalLevel(), hp);
+  }
+  // Starting equipment only ever comes from your first class taken, plus
+  // your background — a second (multiclass) class grants no equipment.
+  function equipmentBundles() {
+    const p = primary(), b = background();
+    const list = [];
+    (p?.classData.equipment || []).forEach((bundle, i) => list.push({ key: `class-${i}`, source: p.classData.name, bundle }));
+    (b?.equipment || []).forEach((bundle, i) => list.push({ key: `bg-${i}`, source: b.name, bundle }));
+    return list;
+  }
+  function finalScores() {
+    const scores = { ...draft.scores };
+    const r = race();
+    if (r) {
+      for (const [k, v] of Object.entries(r.abilityFixed || {})) scores[k] = (scores[k] || 0) + v;
+      draft.raceChoicePicks.forEach((k) => k && (scores[k] = (scores[k] || 0) + 1));
+    }
+    for (const ce of classEntries()) {
+      for (const lvl of asiLevelsToShow(ce)) {
+        const pick = ce.entry.asiPicks[lvl];
+        if (!pick || pick.mode !== "asi" || !pick.a1) continue;
+        scores[pick.a1] = (scores[pick.a1] || 0) + (pick.a2 ? 1 : 2);
+        if (pick.a2) scores[pick.a2] = (scores[pick.a2] || 0) + 1;
+      }
+    }
+    return scores;
+  }
+  function chosenEquipmentLines() {
+    const lines = [];
+    for (const b of equipmentBundles()) {
+      const optIdx = draft.equipmentPicks[b.key] ?? 0;
+      const option = b.bundle.options[optIdx] || b.bundle.options[0] || [];
+      lines.push(...option);
+    }
+    return lines;
+  }
+  function finalSkills() {
+    const set = new Set([...(background()?.skillsFixed || []), ...(race()?.skillsFixed || [])]);
+    (primary()?.entry.skillPicks || []).forEach((s) => set.add(s));
+    return [...set];
+  }
+  function chosenFeats() {
+    const out = [];
+    for (const ce of classEntries()) {
+      for (const pick of Object.values(ce.entry.asiPicks)) {
+        if (pick.mode === "feat" && pick.featIdx != null) out.push(featLibrary[pick.featIdx]);
+      }
+    }
+    return out;
+  }
+  // A class's caster progression measured at its OWN level, for choosing
+  // how many cantrips/spells it knows or can prepare and what its highest
+  // reachable slot level is — used both to size the pickers and to send
+  // the right spell slots to the server.
+  // A single class's own spell-slot row at its own level, as if it were
+  // your only spellcasting class — Artificer and third-casters round their
+  // level UP for this table, which only matches the multiclass pooling
+  // rule (round down into a shared full-caster table) by coincidence at
+  // some levels, so this must stay separate from that pooling logic.
+  function soloSlotTable(ce) {
+    const kind = ce.classData.spellcasting, li = Math.min(ce.entry.level, 20) - 1;
+    if (kind === "full") return FULL_CASTER_SLOTS[li];
+    if (kind === "half") return HALF_CASTER_SLOTS[li];
+    if (kind === "artificer") return FULL_CASTER_SLOTS[Math.ceil((li + 1) / 2) - 1];
+    if (kind === "third") return THIRD_CASTER_SLOTS[li];
+    return null;
+  }
+  function casterInfo(ce) {
+    const name = ce.classData.name, kind = ce.classData.spellcasting, lvl = ce.entry.level;
+    if (kind === "none") return null;
+    const li = Math.min(lvl, 20) - 1;
+    let maxSlotLevel = 0;
+    const table = soloSlotTable(ce);
+    if (kind === "pact") maxSlotLevel = PACT_MAGIC[li].level;
+    if (table) table.forEach((n, i) => { if (n > 0) maxSlotLevel = i + 1; });
+    let cantripCount = CANTRIPS_KNOWN[name]?.[li];
+    if (cantripCount == null) cantripCount = kind === "third" ? THIRD_CANTRIPS_KNOWN[li] : kind === "full" ? GENERIC_FULL_CANTRIPS[li] : 0;
+    let spellCount = 0, mode = "known";
+    if (SPELLS_KNOWN[name]) {
+      spellCount = SPELLS_KNOWN[name][li] || 0;
+    } else if (kind === "third") {
+      spellCount = THIRD_SPELLS_KNOWN[li] || 0;
+    } else if (PREPARED_ABILITY[name] || (kind === "full" && ce.classData.spellAbility)) {
+      mode = "prepared";
+      const ability = PREPARED_ABILITY[name] || ce.classData.spellAbility;
+      const scores = finalScores();
+      const abilityMod = mod(scores[ability] || 10);
+      const classLevel = HALF_LEVEL_PREPARED.has(name) ? Math.floor(lvl / 2) : lvl;
+      spellCount = Math.max(1, classLevel + abilityMod);
+    }
+    return { kind, maxSlotLevel, cantripCount, spellCount, mode };
+  }
+  function casterEntries() {
+    return classEntries().filter((ce) => ce.classData.spellcasting !== "none");
+  }
+  function spellSlotsFinal() {
+    const casters = casterEntries();
+    const nonPact = casters.filter((ce) => ce.classData.spellcasting !== "pact");
+    const pactCe = casters.find((ce) => ce.classData.spellcasting === "pact");
+    const slots = [];
+    if (nonPact.length === 1) {
+      // Sole spellcasting class: use its own table exactly, not the
+      // multiclass pooling approximation below (they diverge for
+      // Artificer and third-casters, whose own tables round up).
+      (soloSlotTable(nonPact[0]) || []).forEach((max, i) => {
+        if (max > 0) slots.push({ level: i + 1, max, used: 0, regainOnShortRest: false });
+      });
+    } else if (nonPact.length > 1) {
+      // True multiclassing: half/artificer/third casters each contribute a
+      // fraction of their level (rounded down) into one shared pool read
+      // off the full-caster table — the RAW multiclass spellcaster rule.
+      let combined = 0;
+      for (const ce of nonPact) {
+        const kind = ce.classData.spellcasting;
+        if (kind === "full") combined += ce.entry.level;
+        else if (kind === "half" || kind === "artificer") combined += Math.floor(ce.entry.level / 2);
+        else if (kind === "third") combined += Math.floor(ce.entry.level / 3);
+      }
+      if (combined > 0) {
+        FULL_CASTER_SLOTS[Math.min(combined, 20) - 1].forEach((max, i) => {
+          if (max > 0) slots.push({ level: i + 1, max, used: 0, regainOnShortRest: false });
+        });
+      }
+    }
+    if (pactCe) {
+      const p = PACT_MAGIC[Math.min(pactCe.entry.level, 20) - 1];
+      if (p.slots > 0) slots.push({ level: p.level, max: p.slots, used: 0, regainOnShortRest: true });
+    }
+    return slots;
+  }
+  function finalSpellPicks() {
+    // { name, level, ... } records for every chosen cantrip/spell, deduped
+    // by name (two casters could otherwise pick the same spell twice).
+    const byName = new Map();
+    for (const ce of classEntries()) {
+      for (const name of [...ce.entry.cantripPicks, ...ce.entry.spellPicks]) {
+        const rec = spellLibrary.find((s) => s.name === name);
+        if (rec) byName.set(rec.name, rec);
+      }
+      // Foundry's exact subclass advancement grants are stored separately
+      // from selectable class spell lists. Add them automatically once the
+      // relevant subclass and class level have been chosen.
+      for (const rec of spellLibrary) {
+        if ((rec.grantedBy || []).some((grant) => grant.classIdentifier === ce.classData.identifier && grant.subclass === ce.subclassData?.name && grant.level <= ce.entry.level)) byName.set(rec.name, rec);
+      }
+    }
+    return [...byName.values()];
+  }
+
+  function render() {
+    // A native <dialog> paints in the browser's top layer, above everything
+    // else in the document — including the page's own #notice toast — so
+    // validation errors get their own line inside the dialog instead of
+    // relying on notify(), which would silently update an element the user
+    // can't see while the modal is open.
+    const stepsList = STEPS();
+    const chapters = {
+      basics: ['A legend begins with you.', 'Give your hero a name and shape their strengths.'],
+      race: ['Discover your origins.', 'Choose the heritage and traits that make you unique.'],
+      class: ['Choose your calling.', 'Steel, stealth, or spellcraft. Decide how you face the world.'],
+      spells: ['Make a little magic.', 'Build your repertoire of cantrips and spells.'],
+      background: ['Every hero has a past.', 'Choose the life you led before adventure found you.'],
+      equipment: ['Prepare for the unknown.', 'Choose the gear you will carry into your first adventure.'],
+      review: ['Meet your next legend.', 'Review your choices before bringing your character to life.'],
+    };
+    const chapter = chapters[stepsList[step]];
+    dialog.innerHTML = `<header class="cc-banner"><div><span class="cc-kicker">THE BASEMENT / CHARACTER FORGE</span><h2 id="cc-title">${chapter[0]}</h2><p>${chapter[1]}</p></div>${btn("Close ✕", "cc-close", "quiet")}</header><ol class="cc-steps" aria-label="Character creation progress">${stepsList.map((s, i) => `<li class="${i === step ? 'current' : i < step ? 'complete' : ''}" ${i === step ? 'aria-current="step"' : ''}><span>${i < step ? '✓' : String(i+1).padStart(2,'0')}</span>${esc(s)}</li>`).join('')}</ol><div class="cc-workspace"><aside class="cc-dossier"><span class="cc-kicker">YOUR CHARACTER</span><div class="cc-sigil" aria-hidden="true">◇</div><h3 id="cc-draft-name">${esc(draft.name || 'An unwritten legend')}</h3><dl><dt>Heritage</dt><dd>${esc(race()?.name || 'Awaiting your choice')}</dd><dt>Calling</dt><dd>${esc(classEntries().map(c=>c.classData.name).join(' / ') || 'Awaiting your choice')}</dd><dt>Background</dt><dd>${esc(background()?.name || 'Awaiting your choice')}</dd></dl><p class="cc-dossier-note">Your story. Your choices.<br>A whole world ahead.</p></aside><div class="cc-editor"><div class="cc-section-label"><span>${esc(stepsList[step])}</span><span>STEP ${step+1} / ${stepsList.length}</span></div><form id="cc-form">${renderStep(stepsList)}</form><p id="cc-error" class="danger" role="alert"></p></div></div><footer class="cc-footer">${step > 0 ? btn("← Back", "cc-back") : '<span class="cc-kicker">BUILD YOUR STORY</span>'}${step < stepsList.length - 1 ? `<button class="primary" id="cc-next">Continue to ${esc(stepsList[step+1])} →</button>` : `<button class="primary" id="cc-create">Bring your character to life →</button>`}</footer>`;
+    dialog.querySelector('#cc-form').onsubmit = (event) => { event.preventDefault(); dialog.querySelector('#cc-next, #cc-create')?.click(); };
+    if (!dialog.open) dialog.showModal();
+    bindStep(stepsList);
+    document.querySelector("#cc-close").onclick = () => dialog.close();
+    document.querySelector("#cc-back")?.addEventListener("click", () => {
+      step--;
+      render();
+    });
+    document.querySelector("#cc-next")?.addEventListener("click", () => {
+      const err = validateStep(stepsList);
+      if (err) return (document.querySelector("#cc-error").textContent = err);
+      step++;
+      render();
+    });
+    document.querySelector("#cc-create")?.addEventListener("click", () =>
+      create().catch((e) => (document.querySelector("#cc-error").textContent = e.message)),
+    );
+  }
+
+  // Steps are computed fresh each render since a "spells" step only makes
+  // sense once at least one chosen class actually casts spells.
+  function STEPS() {
+    const base = ["basics", "race", "class"];
+    if (casterEntries().length) base.push("spells");
+    base.push("background", "equipment", "review");
+    return base;
+  }
+
+  function renderAsiOrFeat(ce, lvl) {
+    const pick = ce.entry.asiPicks[lvl] || { mode: "asi" };
+    const feats = featLibrary
+      .map((f, i) => ({ f, i }))
+      .filter(({ f }) => f.category === "General" || (f.category === "Epic Boon" && totalLevel() >= 19));
+    return `<div class="panel spacer"><div class="row"><span class="badge">Level ${lvl}</span><label style="width:auto"><input type="radio" name="asimode-${ce.idx}-${lvl}" value="asi" ${pick.mode !== "feat" ? "checked" : ""}> Ability score improvement</label><label style="width:auto"><input type="radio" name="asimode-${ce.idx}-${lvl}" value="feat" ${pick.mode === "feat" ? "checked" : ""}> Feat</label></div>${
+      pick.mode === "feat"
+        ? `<label>Feat<select name="asifeat-${ce.idx}-${lvl}"><option value="">— choose —</option>${feats.map(({ f, i }) => `<option value="${i}" ${pick.featIdx === i ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>${pick.featIdx != null && featLibrary[pick.featIdx] ? `<p class="muted">${esc(featLibrary[pick.featIdx].description).slice(0, 240)}</p>` : ""}`
+        : `<p class="muted">+2 to one ability, or +1 to two — leave the second as "—" for a straight +2.</p><div class="row"><select name="asi-a1-${ce.idx}-${lvl}">${["", ...ABILS].map((a) => `<option value="${a}" ${pick.a1 === a ? "selected" : ""}>${a ? ABIL_LABEL[a] : "— choose —"}</option>`).join("")}</select><select name="asi-a2-${ce.idx}-${lvl}"><option value="">— (or +2 to first) —</option>${ABILS.map((a) => `<option value="${a}" ${pick.a2 === a ? "selected" : ""}>${ABIL_LABEL[a]}</option>`).join("")}</select></div>`
+    }</div>`;
+  }
+
+  // The rest of building a class to a level above 1: subclass (if reached),
+  // any further choices it grants along the way, ASI-or-feat, and a
+  // read-only rundown of everything else gained.
+  function renderLeveledClassExtras(ce) {
+    let html = "";
+    if (hasSubclassChoice(ce)) {
+      html += `<h3 class="spacer">${esc(ce.classData.name)} archetype (level ${ce.classData.subclassLevel})</h3>${ce.classData.subclasses
+        .map(
+          (s, si) =>
+            `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="subclass-${ce.idx}" value="${si}" ${(ce.entry.subclassIdx ?? 0) === si ? "checked" : ""}> <strong>${esc(s.name)}</strong><p class="muted">${esc(s.description).slice(0, 180)}</p></label>`,
+        )
+        .join("")}`;
+    }
+    for (const entry of extraChoiceEntries(ce)) {
+      html += `<h3 class="spacer">Level ${entry.level} — ${esc(entry.choice.label.replace(/([A-Z])/g, " $1").trim())}</h3>${entry.choice.options
+        .map(
+          (o, oi) =>
+            `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="extra-${ce.idx}-${entry.key}" value="${oi}" ${ce.entry.extraChoicePicks[entry.key] === oi ? "checked" : ""}> <strong>${esc(o.name)}</strong><p class="muted">${esc(o.description).slice(0, 160)}</p></label>`,
+        )
+        .join("")}`;
+    }
+    const asiLevels = asiLevelsToShow(ce);
+    if (asiLevels.length) {
+      html += `<h3 class="spacer">Ability score improvements</h3>${asiLevels.map((lvl) => renderAsiOrFeat(ce, lvl)).join("")}`;
+    }
+    const scales = scaleValueSummaries(ce);
+    if (scales.length) html += `<h3 class="spacer">Class resources at level ${ce.entry.level}</h3><p class="muted">${scales.map((s) => `${esc(s.title)}: ${esc(String(s.value))}`).join(" · ")}</p>`;
+    const higher = higherLevelFeatures(ce);
+    if (higher.length) html += `<h3 class="spacer">Features gained by level ${ce.entry.level}</h3>${higher.map((f) => `<p><strong>Lv${f.level} ${esc(f.name)}.</strong> ${esc(f.description).slice(0, 200)}</p>`).join("")}`;
+    return html;
+  }
+
+  function renderClassSlot(idx) {
+    const entry = draft.classes[idx];
+    const ce = classEntries().find((c) => c.idx === idx);
+    const takenElsewhere = new Set(draft.classes.filter((e, i) => i !== idx && e.classIdx != null).map((e) => e.classIdx));
+    return `<div class="panel spacer">${idx > 0 ? `<div class="row between">${btn("Remove this class", `remove-class-${idx}`, "danger")}</div>` : ""}<div class="grid two">${data.classes
+      .map(
+        (cl, i) =>
+          `<label class="panel" style="cursor:pointer;${takenElsewhere.has(i) ? "opacity:.4" : ""}"><input type="radio" name="class-${idx}" value="${i}" ${entry.classIdx === i ? "checked" : ""} ${takenElsewhere.has(i) ? "disabled" : ""}> <strong>${esc(cl.name)}</strong><p class="muted">Hit die ${esc(cl.hitDie)} · Saves ${cl.saves.map((s) => s.toUpperCase()).join("/")}</p></label>`,
+      )
+      .join("")}</div>${
+      ce
+        ? `<label style="max-width:160px">${esc(ce.classData.name)} level<input name="classlevel-${idx}" type="number" min="1" max="20" value="${entry.level}"></label><div class="spacer">${
+            idx === 0
+              ? `<h3>Skill proficiencies</h3><p class="muted">Choose ${ce.classData.skillChoice?.count || 0}.</p><div class="row">${(ce.classData.skillChoice?.options || [])
+                  .map(
+                    (s) =>
+                      `<label style="display:inline-flex;gap:6px;align-items:center;width:auto"><input type="checkbox" name="skill" value="${esc(s)}" ${entry.skillPicks.includes(s) ? "checked" : ""}> ${esc(s)}</label>`,
+                  )
+                  .join("")}</div>`
+              : ""
+          }${ce.classData.choices
+              .map(
+                (ch, ci) =>
+                  `<h3 class="spacer">${esc(ch.label.replace(/([A-Z])/g, " $1").trim())}</h3>${ch.options
+                    .map(
+                      (o, oi) =>
+                        `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="classchoice-${idx}-${ci}" value="${oi}" ${entry.classChoicePicks[ci] === oi ? "checked" : ""}> <strong>${esc(o.name)}</strong><p class="muted">${esc(o.description).slice(0, 160)}</p></label>`,
+                    )
+                    .join("")}`,
+              )
+              .join("")}<h3 class="spacer">Level 1 features</h3>${ce.classData.level1Features.map((f) => `<p><strong>${esc(f.name)}.</strong> ${esc(f.description).slice(0, 220)}</p>`).join("")}${renderLeveledClassExtras(ce)}</div>`
+        : ""
+    }</div>`;
+  }
+
+  function renderSpellPicker(ce, info) {
+    // spellLibrary records carry the 2014 SRD class lists where that source
+    // has them. Valda entries do not expose an equivalent structured list,
+    // so they stay available in an explicitly-labelled optional section
+    // instead of being incorrectly assigned to a class or silently lost.
+    const eligible = (predicate) => spellLibrary.filter((s) => predicate(s) && (s.classes || []).includes(ce.classData.name));
+    const unclassified = (predicate) => spellLibrary.filter((s) => predicate(s) && !(s.classes || []).length);
+    const cantrips = eligible((s) => s.level === 0);
+    const known = eligible((s) => s.level >= 1 && s.level <= info.maxSlotLevel);
+    const checklist = (list, picks, name, cap) =>
+      `<div class="spellsearch"><input type="search" placeholder="Filter by name…" data-filter-for="${name}"></div><div class="grid two" data-checklist="${name}" style="max-height:220px;overflow:auto">${list
+        .map(
+          (s) =>
+            `<label style="display:flex;gap:6px;align-items:baseline;width:auto" data-spell-name="${esc(s.name.toLowerCase())}"><input type="checkbox" name="${name}" value="${esc(s.name)}" ${picks.includes(s.name) ? "checked" : ""}> <span>${esc(s.name)} <small class="muted">(${s.level === 0 ? "cantrip" : "lvl " + s.level})</small></span></label>`,
+        )
+        .join("")}</div><p class="muted">Chosen ${picks.length} / ${cap}.</p>`;
+    const picker = (predicate, picks, name, cap) => {
+      const filtered = eligible(predicate);
+      const unknown = unclassified(predicate);
+      return checklist(filtered, picks, name, cap) + (unknown.length
+        ? `<details class="spacer"><summary class="muted">${unknown.length} unclassified Valda spell${unknown.length === 1 ? "" : "s"} (optional)</summary><p class="muted">These imported spells have no source class-list metadata, so they are not included in the SRD class filter.</p>${checklist(unknown, picks, name, cap)}</details>`
+        : "");
+    };
+    return `<div class="panel spacer"><h3>${esc(ce.classData.name)} (level ${ce.entry.level}) — ${info.mode === "prepared" ? "prepared spells" : "spells known"}</h3>${
+      info.cantripCount ? `<h4>Cantrips (choose ${info.cantripCount})</h4>${picker((s) => s.level === 0, ce.entry.cantripPicks, `cantrip-${ce.idx}`, info.cantripCount)}` : ""
+    }${info.spellCount ? `<h4 class="spacer">${info.mode === "prepared" ? "Prepared" : "Known"} spells, level 1–${info.maxSlotLevel} (choose ${info.spellCount})</h4>${picker((s) => s.level >= 1 && s.level <= info.maxSlotLevel, ce.entry.spellPicks, `spell-${ce.idx}`, info.spellCount)}` : ""}</div>`;
+  }
+
+  function renderStep(stepsList) {
+    const name = stepsList[step];
+    if (name === "basics") {
+      const pool = activeScorePool();
+      const usedIdx = new Set(Object.values(draft.scoreAssignedIdx).filter((i) => i != null));
+      return `<label>Character name<input name="name" value="${esc(draft.name)}" maxlength="60" required></label>${
+        viewer.isAdmin
+          ? `<label>Player<select name="player">${["", ...residents].map((r) => `<option value="${esc(r)}" ${draft.player === r ? "selected" : ""}>${r ? esc(r) : "— choose —"}</option>`).join("")}</select></label>`
+          : ""
+      }<p class="muted spacer">Set each class's level on the Class step (add a second class there to multiclass).</p><div class="row spacer"><label style="width:auto"><input type="radio" name="scoremethod" value="standard" ${draft.scoreMethod === "standard" ? "checked" : ""}> Standard array</label><label style="width:auto"><input type="radio" name="scoremethod" value="roll" ${draft.scoreMethod === "roll" ? "checked" : ""}> Roll (4d6, drop lowest)</label></div>${
+        draft.scoreMethod === "roll"
+          ? `<div class="row spacer" style="align-items:center">${btn(draft.rolledScores.length ? "Reroll all" : "Roll scores", "roll-scores", "gold")}${
+              draft.rolledScores.length
+                ? `<p class="muted">${draft.rolledScores.map((v, i) => `${v} (${draft.rollDetails[i].slice(1).join("+")}, dropped ${draft.rollDetails[i][0]})`).join(" · ")}</p>`
+                : `<p class="muted">Roll six sets of 4d6, drop the lowest die each time, then assign the totals below.</p>`
+            }</div>`
+          : `<p class="muted spacer">Assign each of these six scores to an ability once.</p>`
+      }<div class="grid" style="grid-template-columns:repeat(3,1fr)">${ABILS.map((a) => {
+        const selected = draft.scoreAssignedIdx[a];
+        const options = pool
+          .map((v, i) => ({ v, i }))
+          .filter(({ i }) => i === selected || !usedIdx.has(i));
+        return `<label>${ABIL_LABEL[a]}<select name="score-${a}" ${pool.length ? "" : "disabled"}><option value="">—</option>${options.map(({ v, i }) => `<option value="${i}" ${selected === i ? "selected" : ""}>${v}</option>`).join("")}</select></label>`;
+      }).join("")}</div>`;
+    }
+    if (name === "race") {
+      return `<div class="grid two">${data.races
+        .map(
+          (r, i) =>
+            `<label class="panel" style="cursor:pointer"><input type="radio" name="race" value="${i}" ${draft.raceIdx === i ? "checked" : ""}> <strong>${esc(r.name)}</strong><p class="muted" style="margin:6px 0">${esc(r.description).slice(0, 140)}…</p><p class="muted">Speed ${r.speed} ft${r.darkvision ? " · Darkvision " + r.darkvision + " ft" : ""}${Object.keys(r.abilityFixed).length ? " · " + Object.entries(r.abilityFixed).map(([k, v]) => ABIL_LABEL[k] + " " + signed(v)).join(", ") : ""}${r.abilityChoicePoints ? ` · +1 to ${r.abilityChoicePoints} ability${r.abilityChoicePoints > 1 ? "ies" : ""} of choice` : ""}</p></label>`,
+        )
+        .join("")}</div>${
+        race()?.abilityChoicePoints
+          ? `<div class="spacer">${Array.from({ length: race().abilityChoicePoints }, (_, i) => `<label>Bonus ability ${i + 1}<select name="racechoice-${i}">${["", ...ABILS.filter((a) => !(race().abilityFixed || {})[a])].map((a) => `<option value="${a}" ${draft.raceChoicePicks[i] === a ? "selected" : ""}>${a ? ABIL_LABEL[a] : "— choose —"}</option>`).join("")}</select></label>`).join("")}</div>`
+          : ""
+      }${race() && race().traits.length ? `<div class="spacer"><h3>Traits</h3>${race().traits.map((t) => `<p><strong>${esc(t.name)}.</strong> ${esc(t.description).slice(0, 220)}</p>`).join("")}</div>` : ""}${(race()?.choices || [])
+        .map(
+          (ch, ci) =>
+            `<h3 class="spacer">${esc(ch.label)}</h3>${ch.options
+              .map(
+                (o, oi) =>
+                  `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="racefeaturechoice-${ci}" value="${oi}" ${draft.raceFeatureChoicePicks[ci] === oi ? "checked" : ""}> <strong>${esc(o.name)}</strong><p class="muted">${esc(o.description).slice(0, 200)}</p></label>`,
+              )
+              .join("")}`,
+        )
+        .join("")}`;
+    }
+    if (name === "class") {
+      return `${draft.classes.map((_, idx) => renderClassSlot(idx)).join("")}${
+        draft.classes.length < MAX_CLASSES && draft.classes[draft.classes.length - 1].classIdx != null
+          ? btn("+ Add a second class (multiclass)", "add-class", "gold")
+          : ""
+      }`;
+    }
+    if (name === "spells") {
+      return casterEntries()
+        .map((ce) => renderSpellPicker(ce, casterInfo(ce)))
+        .join("") || '<p class="muted">No spellcasting classes chosen.</p>';
+    }
+    if (name === "background") {
+      return `<div class="grid two">${data.backgrounds
+        .map(
+          (b, i) =>
+            `<label class="panel" style="cursor:pointer"><input type="radio" name="background" value="${i}" ${draft.backgroundIdx === i ? "checked" : ""}> <strong>${esc(b.name)}</strong><p class="muted">${esc(b.description).slice(0, 130)}…</p><p class="muted">Skills: ${b.skillsFixed.join(", ") || "—"}${b.tools.length ? " · Tools: " + b.tools.join(", ") : ""}</p></label>`,
+        )
+        .join("")}</div>${background()?.feature ? `<div class="spacer"><h3>${esc(background().feature.name)}</h3><p class="muted">${esc(background().feature.description).slice(0, 260)}</p></div>` : ""}`;
+    }
+    if (name === "equipment") {
+      return equipmentBundles()
+        .map((b) =>
+          b.bundle.choice
+            ? `<div class="panel spacer"><p class="muted">From ${esc(b.source)} — choose one</p>${b.bundle.options
+                .map(
+                  (opt, oi) =>
+                    `<label style="display:block;margin-bottom:6px"><input type="radio" name="equip-${b.key}" value="${oi}" ${(draft.equipmentPicks[b.key] ?? 0) === oi ? "checked" : ""}> ${opt.map((l) => `${esc(l.name)}${l.quantity > 1 ? " ×" + l.quantity : ""}`).join(", ")}</label>`,
+                )
+                .join("")}</div>`
+            : `<div class="panel spacer"><p class="muted">From ${esc(b.source)}</p><p>${b.bundle.options[0].map((l) => `${esc(l.name)}${l.quantity > 1 ? " ×" + l.quantity : ""}`).join(", ")}</p></div>`,
+        )
+        .join("");
+    }
+    // review
+    const scores = finalScores();
+    const r = race(), b = background();
+    const entries = classEntries();
+    const hpMax = computeHpMax(scores);
+    const prof = 2 + Math.floor((totalLevel() - 1) / 4);
+    const ac = 10 + mod(scores.dex || 10) + (chosenEquipmentLines().some((l) => /shield/i.test(l.name)) ? 2 : 0);
+    const classLabel =
+      entries.length === 1
+        ? entries[0].subclassData
+          ? `${esc(entries[0].classData.name)} (${esc(entries[0].subclassData.name)})`
+          : esc(entries[0].classData.name)
+        : entries.map((ce) => `${esc(ce.classData.name)} ${ce.entry.level}`).join(" / ");
+    const allHigher = entries.flatMap((ce) => higherLevelFeatures(ce).map((f) => ({ ...f, cls: ce.classData.name })));
+    const allScales = entries.flatMap((ce) => scaleValueSummaries(ce));
+    const spellPicks = finalSpellPicks();
+    const slots = spellSlotsFinal();
+    return `<div class="grid two"><div><h3>${esc(draft.name || "Unnamed")}</h3><p class="muted">${esc(r.name)} ${classLabel} · Level ${totalLevel()} · ${esc(b.name)}</p><div class="row spacer" style="gap:14px">${ABILS.map((a) => `<span class="badge">${ABIL_LABEL[a]} ${scores[a] || 10} (${signed(mod(scores[a] || 10))})</span>`).join("")}</div><p class="spacer">HP ${hpMax} / ${hpMax} · AC ${ac} · Speed ${r.speed} ft · Proficiency ${signed(prof)}</p>${allScales.length ? `<p class="muted">${allScales.map((s) => `${esc(s.title)}: ${esc(String(s.value))}`).join(" · ")}</p>` : ""}${slots.length ? `<p class="muted">Spell slots: ${slots.map((s) => `Lv${s.level}×${s.max}`).join(" · ")}</p>` : ""}</div><div><h3>Skills</h3><p class="muted">${finalSkills().map((s) => `${esc(s)} ${signed(mod(scores[SKILL_ABILITY[s]] || 10) + prof)}`).join(" · ") || "None"}</p><h3 class="spacer">Equipment</h3><p class="muted">${chosenEquipmentLines().map((l) => `${esc(l.name)}${l.quantity > 1 ? " ×" + l.quantity : ""}`).join(", ") || "None"}</p>${allHigher.length ? `<h3 class="spacer">Features above level 1</h3><p class="muted">${allHigher.map((f) => `Lv${f.level} ${esc(f.name)}`).join(" · ")}</p>` : ""}${spellPicks.length ? `<h3 class="spacer">Spells</h3><p class="muted">${spellPicks.map((s) => esc(s.name)).join(", ")}</p>` : ""}</div></div>`;
+  }
+
+  function bindStep(stepsList) {
+    const name = stepsList[step];
+    if (name === "basics") {
+      dialog.querySelector('[name="name"]').oninput = (e) => { draft.name = e.target.value; dialog.querySelector('#cc-draft-name').textContent = draft.name || 'An unwritten legend'; };
+      const playerSel = dialog.querySelector('[name="player"]');
+      if (playerSel) playerSel.onchange = (e) => (draft.player = e.target.value);
+      dialog.querySelectorAll('[name="scoremethod"]').forEach(
+        (r) =>
+          (r.onchange = () => {
+            draft.scoreMethod = r.value;
+            draft.scoreAssignedIdx = {};
+            draft.scores = {};
+            render();
+          }),
+      );
+      dialog.querySelector("#roll-scores")?.addEventListener("click", () => {
+        rollAbilityScores();
+        render();
+      });
+      ABILS.forEach(
+        (a) =>
+          (dialog.querySelector(`[name="score-${a}"]`).onchange = (e) => {
+            const idx = e.target.value === "" ? undefined : Number(e.target.value);
+            draft.scoreAssignedIdx[a] = idx;
+            draft.scores[a] = idx == null ? undefined : activeScorePool()[idx];
+            render();
+          }),
+      );
+    } else if (name === "race") {
+      dialog.querySelectorAll('[name="race"]').forEach((r) => (r.onchange = () => { draft.raceIdx = Number(r.value); draft.raceChoicePicks = []; draft.raceFeatureChoicePicks = {}; render(); }));
+      dialog.querySelectorAll('[name^="racechoice-"]').forEach((s) => (s.onchange = (e) => { draft.raceChoicePicks[Number(s.name.split("-")[1])] = e.target.value; }));
+      dialog.querySelectorAll('[name^="racefeaturechoice-"]').forEach((r) => (r.onchange = () => (draft.raceFeatureChoicePicks[Number(r.name.slice("racefeaturechoice-".length))] = Number(r.value))));
+    } else if (name === "class") {
+      draft.classes.forEach((entry, idx) => {
+        dialog.querySelectorAll(`[name="class-${idx}"]`).forEach(
+          (r) =>
+            (r.onchange = () => {
+              Object.assign(entry, newClassEntry(), { classIdx: Number(r.value), level: entry.level || 1 });
+              render();
+            }),
+        );
+        const lvlInput = dialog.querySelector(`[name="classlevel-${idx}"]`);
+        if (lvlInput) {
+          const applyLevel = (e) => { entry.level = Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1)); };
+          lvlInput.oninput = applyLevel;
+          // Re-render on blur/Enter (not every keystroke) so subclass,
+          // ASI, and spell pickers update to the new level without
+          // yanking focus out from under someone still typing "10".
+          lvlInput.onchange = (e) => { applyLevel(e); render(); };
+        }
+        if (idx === 0) {
+          dialog.querySelectorAll('[name="skill"]').forEach(
+            (cb) =>
+              (cb.onchange = () => {
+                const ce = classEntries().find((c) => c.idx === 0);
+                const max = ce?.classData.skillChoice?.count || 0;
+                const checked = [...dialog.querySelectorAll('[name="skill"]:checked')];
+                if (checked.length > max) {
+                  cb.checked = false;
+                  return notify(`You can only choose ${max}.`);
+                }
+                entry.skillPicks = checked.map((c) => c.value);
+              }),
+          );
+        }
+        dialog.querySelectorAll(`[name^="classchoice-${idx}-"]`).forEach((r) => (r.onchange = () => (entry.classChoicePicks[Number(r.name.split("-")[2])] = Number(r.value))));
+        dialog.querySelectorAll(`[name="subclass-${idx}"]`).forEach((r) => (r.onchange = () => { entry.subclassIdx = Number(r.value); entry.extraChoicePicks = {}; render(); }));
+        dialog.querySelectorAll(`[name^="extra-${idx}-"]`).forEach((r) => (r.onchange = () => (entry.extraChoicePicks[r.name.slice(`extra-${idx}-`.length)] = Number(r.value))));
+        const ce = classEntries().find((c) => c.idx === idx);
+        if (ce) {
+          asiLevelsToShow(ce).forEach((lvl) => {
+            const modeRadios = dialog.querySelectorAll(`[name="asimode-${idx}-${lvl}"]`);
+            const a1 = dialog.querySelector(`[name="asi-a1-${idx}-${lvl}"]`), a2 = dialog.querySelector(`[name="asi-a2-${idx}-${lvl}"]`);
+            const featSel = dialog.querySelector(`[name="asifeat-${idx}-${lvl}"]`);
+            modeRadios.forEach((r) => (r.onchange = () => { entry.asiPicks[lvl] = { mode: r.value }; render(); }));
+            if (a1) a1.onchange = () => { entry.asiPicks[lvl] = { mode: "asi", a1: a1.value, a2: a2.value }; };
+            if (a2) a2.onchange = () => { entry.asiPicks[lvl] = { mode: "asi", a1: a1.value, a2: a2.value }; };
+            if (featSel) featSel.onchange = () => { entry.asiPicks[lvl] = { mode: "feat", featIdx: featSel.value === "" ? null : Number(featSel.value) }; render(); };
+          });
+        }
+        dialog.querySelector(`#remove-class-${idx}`)?.addEventListener("click", () => {
+          draft.classes.splice(idx, 1);
+          render();
+        });
+      });
+      dialog.querySelector("#add-class")?.addEventListener("click", () => {
+        draft.classes.push(newClassEntry());
+        render();
+      });
+    } else if (name === "spells") {
+      casterEntries().forEach((ce) => {
+        const info = casterInfo(ce);
+        if (info.cantripCount) bindSpellChecklist(`cantrip-${ce.idx}`, info.cantripCount, ce.entry.cantripPicks);
+        if (info.spellCount) bindSpellChecklist(`spell-${ce.idx}`, info.spellCount, ce.entry.spellPicks);
+      });
+      dialog.querySelectorAll("[data-filter-for]").forEach((input) => {
+        input.oninput = () => {
+          const q = input.value.trim().toLowerCase();
+          const list = dialog.querySelector(`[data-checklist="${input.dataset.filterFor}"]`);
+          list.querySelectorAll("[data-spell-name]").forEach((row) => {
+            row.style.display = row.dataset.spellName.includes(q) ? "" : "none";
+          });
+        };
+      });
+    } else if (name === "background") {
+      dialog.querySelectorAll('[name="background"]').forEach((r) => (r.onchange = () => { draft.backgroundIdx = Number(r.value); render(); }));
+    } else if (name === "equipment") {
+      dialog.querySelectorAll('[name^="equip-"]').forEach((r) => (r.onchange = () => (draft.equipmentPicks[r.name.slice(6)] = Number(r.value))));
+    }
+  }
+
+  function bindSpellChecklist(name, cap, target) {
+    dialog.querySelectorAll(`[name="${name}"]`).forEach(
+      (cb) =>
+        (cb.onchange = () => {
+          const checked = [...dialog.querySelectorAll(`[name="${name}"]:checked`)];
+          if (checked.length > cap) {
+            cb.checked = false;
+            return notify(`You can only choose ${cap}.`);
+          }
+          target.length = 0;
+          target.push(...checked.map((c) => c.value));
+        }),
+    );
+  }
+
+  function validateStep(stepsList) {
+    const name = stepsList[step];
+    if (name === "basics") {
+      if (!draft.name.trim()) return "Give your character a name.";
+      if (viewer.isAdmin && !draft.player) return "Choose which player this character belongs to.";
+      if (draft.scoreMethod === "roll" && draft.rolledScores.length !== 6) return "Roll your ability scores first.";
+      const usedIdx = ABILS.map((a) => draft.scoreAssignedIdx[a]).filter((i) => i != null);
+      if (usedIdx.length !== 6 || new Set(usedIdx).size !== 6) return `Assign all six ${draft.scoreMethod === "roll" ? "rolled" : "standard-array"} scores, each to a different ability.`;
+    } else if (name === "race") {
+      if (draft.raceIdx == null) return "Choose a race.";
+      if (race().abilityChoicePoints && draft.raceChoicePicks.filter(Boolean).length !== race().abilityChoicePoints) return "Choose which abilities get your racial bonus.";
+      for (let ci = 0; ci < (race().choices || []).length; ci++) {
+        if (draft.raceFeatureChoicePicks[ci] == null) return `Make your ${race().choices[ci].label} choice.`;
+      }
+    } else if (name === "class") {
+      if (draft.classes[0].classIdx == null) return "Choose a class.";
+      if (totalLevel() > 20) return "Combined class levels can't exceed 20.";
+      for (const ce of classEntries()) {
+        if (ce.idx === 0 && (ce.entry.skillPicks || []).length !== (ce.classData.skillChoice?.count || 0)) {
+          return `Choose ${ce.classData.skillChoice?.count || 0} skill${ce.classData.skillChoice?.count === 1 ? "" : "s"}.`;
+        }
+        if (ce.classData.choices.some((_, ci) => ce.entry.classChoicePicks[ci] == null)) return `Make ${ce.classData.name}'s class choice.`;
+        for (const entry of extraChoiceEntries(ce)) {
+          if (ce.entry.extraChoicePicks[entry.key] == null) return `Make your ${ce.classData.name} level ${entry.level} choice (${entry.choice.label}).`;
+        }
+        for (const lvl of asiLevelsToShow(ce)) {
+          const pick = ce.entry.asiPicks[lvl];
+          if (!pick) return `Choose an ability score improvement or feat for ${ce.classData.name} level ${lvl}.`;
+          if (pick.mode === "feat" && pick.featIdx == null) return `Choose a feat for ${ce.classData.name} level ${lvl}.`;
+          if (pick.mode === "asi") {
+            if (!pick.a1) return `Choose an ability score improvement for ${ce.classData.name} level ${lvl}.`;
+            if (pick.a2 && pick.a2 === pick.a1) return `${ce.classData.name} level ${lvl}'s two ability bonuses must be different abilities.`;
+          }
+        }
+      }
+    } else if (name === "spells") {
+      for (const ce of casterEntries()) {
+        const info = casterInfo(ce);
+        if (info.cantripCount && ce.entry.cantripPicks.length !== info.cantripCount) return `Choose ${info.cantripCount} cantrips for ${ce.classData.name}.`;
+        if (info.spellCount && ce.entry.spellPicks.length !== info.spellCount) return `Choose ${info.spellCount} ${info.mode === "prepared" ? "prepared spells" : "spells known"} for ${ce.classData.name}.`;
+      }
+    } else if (name === "background") {
+      if (draft.backgroundIdx == null) return "Choose a background.";
+    }
+    return null;
+  }
+
+  async function create() {
+    const scores = finalScores();
+    const r = race(), b = background();
+    const entries = classEntries();
+    const hpMax = computeHpMax(scores);
+    const prof = 2 + Math.floor((totalLevel() - 1) / 4);
+    const feats = chosenFeats();
+    const saves = [...new Set(entries.flatMap((ce) => ce.classData.saves))];
+    const raceFeaturePicks = (r.choices || []).map((ch, ci) => ch.options[draft.raceFeatureChoicePicks[ci]]?.name).filter(Boolean);
+    const cleanedHighlights = [
+      ...finalSkills().map((s) => `${s} ${signed(mod(scores[SKILL_ABILITY[s]] || 10) + prof)}`),
+      r.darkvision ? `Darkvision ${r.darkvision} ft` : "",
+      saves.length ? `${saves.map((s) => s.toUpperCase()).join(" & ")} saving throws` : "",
+      ...entries.flatMap((ce) => scaleValueSummaries(ce)).map((s) => `${s.title} ${s.value}`),
+      ...feats.map((f) => `Feat: ${f.name}`),
+      ...raceFeaturePicks,
+    ].filter(Boolean).slice(0, 12);
+    const classLabel =
+      entries.length === 1
+        ? entries[0].subclassData
+          ? `${entries[0].classData.name} (${entries[0].subclassData.name})`
+          : entries[0].classData.name
+        : entries.map((ce) => ce.classData.name).join(" / ");
+    const btnCreate = dialog.querySelector("#cc-create");
+    btnCreate.disabled = true;
+    try {
+      await post("/api/campaign/characters", {
+        name: draft.name.trim(),
+        player: draft.player,
+        race: r.name,
+        background: b.name,
+        class: classLabel,
+        level: totalLevel(),
+        // Keep the machine-readable class history alongside the display
+        // label. The sheet can use this for a real level-up flow later;
+        // parsing "Wizard (Evoker) / Fighter" back out of prose would be
+        // brittle and loses multiclass levels.
+        progression: {
+          classes: entries.map((ce) => ({
+            identifier: ce.classData.identifier,
+            name: ce.classData.name,
+            level: ce.entry.level,
+            subclass: ce.subclassData ? ce.subclassData.name : null,
+          })),
+        },
+        hp: `${hpMax} / ${hpMax}`,
+        speed: String(r.speed),
+        // The API expects uppercase ability keys (STR/DEX/...); everything
+        // in this module works in Foundry's own lowercase (str/dex/...) —
+        // convert only at the boundary.
+        stats: Object.fromEntries(ABILS.map((a) => [a.toUpperCase(), scores[a] || 10])),
+        highlights: cleanedHighlights,
+        // Only Darkvision comes from race data here — Blindsight/
+        // Tremorsense/Truesight are rare enough (mostly monster or
+        // high-level class features) that the DM or player fills those in
+        // by hand on the sheet rather than the creator trying to derive
+        // them from race/class/feat data.
+        senses: { darkvision: r.darkvision || 0, blindsight: 0, tremorsense: 0, truesight: 0 },
+        // Race data uses Foundry's own abbreviations ('sm'/'med'); every
+        // race in this compendium is one of those two, but fall back to
+        // Medium for anything unrecognized rather than send junk.
+        size: { sm: "Small", med: "Medium", lg: "Large" }[r.size] || "Medium",
+        skillProficiencies: finalSkills(),
+        saveProficiencies: saves,
+        // Home opens this creator with campaignIds: [] so a personal
+        // character is not quietly added to whichever campaign happens to
+        // be active in the current session. The Table leaves this undefined
+        // and therefore adds a new PC to its active campaign as usual.
+        ...(Array.isArray(viewer.campaignIds) ? { campaignIds: viewer.campaignIds } : {}),
+      });
+      const slug = slugify(draft.name.trim());
+      const base = "/api/inventory/" + slug;
+      // The campaign roster's "sheet.hp" above is just display text — the
+      // Combat tracker on the actual character sheet reads inventory.json's
+      // own hp.max/current, which this sets to match so a fresh character
+      // doesn't show 0/0 HP the first time its sheet is opened.
+      await api(base, "PUT", {
+        currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
+        hpMax,
+        spellSlots: spellSlotsFinal(),
+      });
+      for (const line of chosenEquipmentLines()) {
+        await post(base + "/items", {
+          name: line.name,
+          description: "",
+          quantity: line.quantity || 1,
+          weight: line.weight || 0,
+          value: line.value || 0,
+        });
+      }
+      const spellPicks = finalSpellPicks();
+      if (spellPicks.length) {
+        // One bulk call rather than one POST per spell — a level-10 caster
+        // can easily pick a dozen, and each individual POST shares the same
+        // rate limit as the equipment lines just sent above.
+        await post(base + "/spells/bulk", {
+          spells: spellPicks.map((s) => ({
+            name: s.name,
+            level: s.level,
+            school: s.school,
+            castingTime: s.castingTime,
+            range: s.range,
+            duration: s.duration,
+            components: s.components,
+            concentration: s.concentration,
+            ritual: s.ritual,
+            description: s.description,
+          })),
+        });
+      }
+      notify(`${draft.name} is ready.`);
+      dialog.close();
+      viewer.onCreated?.(slug);
+    } catch (e) {
+      notify(e.message);
+    } finally {
+      btnCreate.disabled = false;
+    }
+  }
+
+  render();
+}

@@ -1,0 +1,35 @@
+import { openCharacterCreator } from './characterCreator.js';
+const key = 'standalone-characters-v1';
+const read = () => JSON.parse(localStorage.getItem(key) || '{}');
+const write = (data) => localStorage.setItem(key, JSON.stringify(data));
+window.localApi = async (url, method, body) => {
+ const all = read();
+ if (url === '/api/campaign/characters' && method === 'POST') {
+  const slug = body.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+  if (!slug || all[slug]) throw Error('A character with this name already exists. Choose another name.');
+  all[slug] = { character: body, inventory: { items: [], spells: [] } }; write(all); return body;
+ }
+ const match = url.match(/^\/api\/inventory\/([^/]+)(?:\/(items|spells\/bulk))?$/);
+ if (!match || !all[match[1]]) throw Error('Unsupported local operation: ' + url);
+ const inv = all[match[1]].inventory;
+ if (method === 'PUT' && !match[2]) Object.assign(inv, body);
+ else if (method === 'POST' && match[2] === 'items') inv.items.push(body);
+ else if (method === 'POST' && match[2] === 'spells/bulk') inv.spells.push(...body.spells);
+ else throw Error('Unsupported local operation');
+ write(all); return inv;
+};
+function render() {
+ const root = document.querySelector('#characters'); root.replaceChildren();
+ const all = read();
+ if (!Object.keys(all).length) { root.textContent = 'No characters yet.'; return; }
+ for (const [slug, data] of Object.entries(all)) {
+  const card = document.createElement('section'); card.className='card';
+  const title=document.createElement('h2'); title.textContent=data.character.name; card.append(title);
+  const summary=document.createElement('p'); summary.textContent=[data.character.race, data.character.class, 'Level ' + data.character.level].filter(Boolean).join(' · '); card.append(summary);
+  const view=document.createElement('button'); view.textContent='View details'; view.onclick=()=>{ const pre=card.querySelector('pre'); if(pre){pre.remove();return} const el=document.createElement('pre'); el.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere'; el.textContent=JSON.stringify(data,null,2); card.append(el); }; card.append(view);
+  const share=document.createElement('button'); share.textContent='Share JSON'; share.onclick=()=>AndroidShare.share(JSON.stringify(data,null,2)); card.append(share);
+  const del=document.createElement('button'); del.textContent='Delete'; del.onclick=()=>{if(confirm('Delete ' + data.character.name + '?')){const current=read();delete current[slug];write(current);render()}}; card.append(del); root.append(card);
+ }
+}
+document.querySelector('#create').onclick=async()=>{try{await openCharacterCreator({name:'Player',isAdmin:false,campaignIds:[],onCreated:render})}catch(e){document.querySelector('#notice').textContent=e.message}};
+render();
