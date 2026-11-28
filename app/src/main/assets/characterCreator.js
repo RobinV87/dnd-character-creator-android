@@ -573,7 +573,7 @@ export async function openCharacterCreator(viewer) {
       .filter(({ f }) => f.category === "General" || (f.category === "Epic Boon" && totalLevel() >= 19));
     return `<div class="panel spacer"><div class="row"><span class="badge">Level ${lvl}</span><label style="width:auto"><input type="radio" name="asimode-${ce.idx}-${lvl}" value="asi" ${pick.mode !== "feat" ? "checked" : ""}> Ability score improvement</label><label style="width:auto"><input type="radio" name="asimode-${ce.idx}-${lvl}" value="feat" ${pick.mode === "feat" ? "checked" : ""}> Feat</label></div>${
       pick.mode === "feat"
-        ? `<label>Feat<select name="asifeat-${ce.idx}-${lvl}"><option value="">— choose —</option>${feats.map(({ f, i }) => `<option value="${i}" ${pick.featIdx === i ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>${pick.featIdx != null && featLibrary[pick.featIdx] ? `<p class="muted">${esc(featLibrary[pick.featIdx].description).slice(0, 240)}</p>` : ""}`
+        ? `<label>Feat<select name="asifeat-${ce.idx}-${lvl}"><option value="">— choose —</option>${feats.map(({ f, i }) => `<option value="${i}" ${pick.featIdx === i ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>${pick.featIdx != null && featLibrary[pick.featIdx] ? `<p class="muted">${esc(featLibrary[pick.featIdx].description)}</p>` : ""}`
         : `<p class="muted">+2 to one ability, or +1 to two — leave the second as "—" for a straight +2.</p><div class="row"><select name="asi-a1-${ce.idx}-${lvl}">${["", ...ABILS].map((a) => `<option value="${a}" ${pick.a1 === a ? "selected" : ""}>${a ? ABIL_LABEL[a] : "— choose —"}</option>`).join("")}</select><select name="asi-a2-${ce.idx}-${lvl}"><option value="">— (or +2 to first) —</option>${ABILS.map((a) => `<option value="${a}" ${pick.a2 === a ? "selected" : ""}>${ABIL_LABEL[a]}</option>`).join("")}</select></div>`
     }</div>`;
   }
@@ -587,7 +587,7 @@ export async function openCharacterCreator(viewer) {
       html += `<h3 class="spacer">${esc(ce.classData.name)} archetype (level ${ce.classData.subclassLevel})</h3>${ce.classData.subclasses
         .map(
           (s, si) =>
-            `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="subclass-${ce.idx}" value="${si}" ${(ce.entry.subclassIdx ?? 0) === si ? "checked" : ""}> <strong>${esc(s.name)}</strong><p class="muted">${esc(s.description).slice(0, 180)}</p></label>`,
+            `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="subclass-${ce.idx}" value="${si}" ${(ce.entry.subclassIdx ?? 0) === si ? "checked" : ""}> <strong>${esc(s.name)}</strong><p class="muted cc-choice-description">${esc(s.description)}</p></label>`,
         )
         .join("")}`;
     }
@@ -595,7 +595,7 @@ export async function openCharacterCreator(viewer) {
       html += `<h3 class="spacer">Level ${entry.level} — ${esc(entry.choice.label.replace(/([A-Z])/g, " $1").trim())}</h3>${entry.choice.options
         .map(
           (o, oi) =>
-            `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="extra-${ce.idx}-${entry.key}" value="${oi}" ${ce.entry.extraChoicePicks[entry.key] === oi ? "checked" : ""}> <strong>${esc(o.name)}</strong><p class="muted">${esc(o.description).slice(0, 160)}</p></label>`,
+            `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="extra-${ce.idx}-${entry.key}" value="${oi}" ${ce.entry.extraChoicePicks[entry.key] === oi ? "checked" : ""}> <strong>${esc(o.name)}</strong><p class="muted cc-choice-description">${esc(o.description)}</p></label>`,
         )
         .join("")}`;
     }
@@ -606,7 +606,7 @@ export async function openCharacterCreator(viewer) {
     const scales = scaleValueSummaries(ce);
     if (scales.length) html += `<h3 class="spacer">Class resources at level ${ce.entry.level}</h3><p class="muted">${scales.map((s) => `${esc(s.title)}: ${esc(String(s.value))}`).join(" · ")}</p>`;
     const higher = higherLevelFeatures(ce);
-    if (higher.length) html += `<h3 class="spacer">Features gained by level ${ce.entry.level}</h3>${higher.map((f) => `<p><strong>Lv${f.level} ${esc(f.name)}.</strong> ${esc(f.description).slice(0, 200)}</p>`).join("")}`;
+    if (higher.length) html += `<h3 class="spacer">Features gained by level ${ce.entry.level}</h3>${higher.map((f) => `<p><strong>Lv${f.level} ${esc(f.name)}.</strong> ${esc(f.description)}</p>`).join("")}`;
     return html;
   }
 
@@ -636,11 +636,11 @@ export async function openCharacterCreator(viewer) {
                   `<h3 class="spacer">${esc(ch.label.replace(/([A-Z])/g, " $1").trim())}</h3>${ch.options
                     .map(
                       (o, oi) =>
-                        `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="classchoice-${idx}-${ci}" value="${oi}" ${entry.classChoicePicks[ci] === oi ? "checked" : ""}> <strong>${esc(o.name)}</strong><p class="muted">${esc(o.description).slice(0, 160)}</p></label>`,
+                        `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="classchoice-${idx}-${ci}" value="${oi}" ${entry.classChoicePicks[ci] === oi ? "checked" : ""}> <strong>${esc(o.name)}</strong><p class="muted cc-choice-description">${esc(o.description)}</p></label>`,
                     )
                     .join("")}`,
               )
-              .join("")}<h3 class="spacer">Level 1 features</h3>${ce.classData.level1Features.map((f) => `<p><strong>${esc(f.name)}.</strong> ${esc(f.description).slice(0, 220)}</p>`).join("")}${renderLeveledClassExtras(ce)}</div>`
+              .join("")}<h3 class="spacer">Level 1 features</h3>${ce.classData.level1Features.map((f) => `<p><strong>${esc(f.name)}.</strong> ${esc(f.description)}</p>`).join("")}${renderLeveledClassExtras(ce)}</div>`
         : ""
     }</div>`;
   }
@@ -702,19 +702,19 @@ export async function openCharacterCreator(viewer) {
       return `<div class="grid two">${data.races
         .map(
           (r, i) =>
-            `<label class="panel" style="cursor:pointer"><input type="radio" name="race" value="${i}" ${draft.raceIdx === i ? "checked" : ""}> <strong>${esc(r.name)}</strong><p class="muted" style="margin:6px 0">${esc(r.description).slice(0, 140)}…</p><p class="muted">Speed ${r.speed} ft${r.darkvision ? " · Darkvision " + r.darkvision + " ft" : ""}${Object.keys(r.abilityFixed).length ? " · " + Object.entries(r.abilityFixed).map(([k, v]) => ABIL_LABEL[k] + " " + signed(v)).join(", ") : ""}${r.abilityChoicePoints ? ` · +1 to ${r.abilityChoicePoints} ability${r.abilityChoicePoints > 1 ? "ies" : ""} of choice` : ""}</p></label>`,
+            `<label class="panel" style="cursor:pointer"><input type="radio" name="race" value="${i}" ${draft.raceIdx === i ? "checked" : ""}> <strong>${esc(r.name)}</strong><p class="muted cc-choice-description">${esc(r.description)}</p><p class="muted">Speed ${r.speed} ft${r.darkvision ? " · Darkvision " + r.darkvision + " ft" : ""}${Object.keys(r.abilityFixed).length ? " · " + Object.entries(r.abilityFixed).map(([k, v]) => ABIL_LABEL[k] + " " + signed(v)).join(", ") : ""}${r.abilityChoicePoints ? ` · +1 to ${r.abilityChoicePoints} ability${r.abilityChoicePoints > 1 ? "ies" : ""} of choice` : ""}</p></label>`,
         )
         .join("")}</div>${
         race()?.abilityChoicePoints
           ? `<div class="spacer">${Array.from({ length: race().abilityChoicePoints }, (_, i) => `<label>Bonus ability ${i + 1}<select name="racechoice-${i}">${["", ...ABILS.filter((a) => !(race().abilityFixed || {})[a])].map((a) => `<option value="${a}" ${draft.raceChoicePicks[i] === a ? "selected" : ""}>${a ? ABIL_LABEL[a] : "— choose —"}</option>`).join("")}</select></label>`).join("")}</div>`
           : ""
-      }${race() && race().traits.length ? `<div class="spacer"><h3>Traits</h3>${race().traits.map((t) => `<p><strong>${esc(t.name)}.</strong> ${esc(t.description).slice(0, 220)}</p>`).join("")}</div>` : ""}${(race()?.choices || [])
+      }${race() && race().traits.length ? `<div class="spacer"><h3>Traits</h3>${race().traits.map((t) => `<p><strong>${esc(t.name)}.</strong> ${esc(t.description)}</p>`).join("")}</div>` : ""}${(race()?.choices || [])
         .map(
           (ch, ci) =>
             `<h3 class="spacer">${esc(ch.label)}</h3>${ch.options
               .map(
                 (o, oi) =>
-                  `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="racefeaturechoice-${ci}" value="${oi}" ${draft.raceFeatureChoicePicks[ci] === oi ? "checked" : ""}> <strong>${esc(o.name)}</strong><p class="muted">${esc(o.description).slice(0, 200)}</p></label>`,
+                  `<label class="panel" style="cursor:pointer;margin-bottom:6px"><input type="radio" name="racefeaturechoice-${ci}" value="${oi}" ${draft.raceFeatureChoicePicks[ci] === oi ? "checked" : ""}> <strong>${esc(o.name)}</strong><p class="muted cc-choice-description">${esc(o.description)}</p></label>`,
               )
               .join("")}`,
         )
@@ -736,9 +736,9 @@ export async function openCharacterCreator(viewer) {
       return `<div class="grid two">${data.backgrounds
         .map(
           (b, i) =>
-            `<label class="panel" style="cursor:pointer"><input type="radio" name="background" value="${i}" ${draft.backgroundIdx === i ? "checked" : ""}> <strong>${esc(b.name)}</strong><p class="muted">${esc(b.description).slice(0, 130)}…</p><p class="muted">Skills: ${b.skillsFixed.join(", ") || "—"}${b.tools.length ? " · Tools: " + b.tools.join(", ") : ""}</p></label>`,
+            `<label class="panel" style="cursor:pointer"><input type="radio" name="background" value="${i}" ${draft.backgroundIdx === i ? "checked" : ""}> <strong>${esc(b.name)}</strong><p class="muted cc-choice-description">${esc(b.description)}</p><p class="muted">Skills: ${b.skillsFixed.join(", ") || "—"}${b.tools.length ? " · Tools: " + b.tools.join(", ") : ""}</p></label>`,
         )
-        .join("")}</div>${background()?.feature ? `<div class="spacer"><h3>${esc(background().feature.name)}</h3><p class="muted">${esc(background().feature.description).slice(0, 260)}</p></div>` : ""}`;
+        .join("")}</div>${background()?.feature ? `<div class="spacer"><h3>${esc(background().feature.name)}</h3><p class="muted">${esc(background().feature.description)}</p></div>` : ""}`;
     }
     if (name === "equipment") {
       return equipmentBundles()

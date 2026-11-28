@@ -159,3 +159,11 @@
 }
 #character-creator-dialog .cc-choice-list > label[hidden],
 #character-creator-dialog .cc-change-choice[hidden] { display: none !important; }
+
+#character-creator-dialog .cc-choice-description { white-space: pre-line; }
+#character-creator-dialog label.panel:has(input[type=radio]:not(:checked)) .cc-choice-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
