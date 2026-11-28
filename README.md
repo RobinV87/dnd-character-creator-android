@@ -1,6 +1,6 @@
 # Standalone Android Character Creator
 
-Android Studio project containing The Basement's character creator and bundled rule data. Runs without a server or internet connection. Characters are stored on the device; open an offline character sheet or share their JSON from the home screen. It does not sync with The Basement, and unfinished creator drafts are not retained. Uninstalling the app can remove local characters; share them as a backup first.
+Android Studio project containing The Basement's character creator and bundled rule data. Runs without a server or internet connection. Characters are stored on the device; open an offline character sheet, share a PDF or importable character file, and import files from the home screen. It does not sync with The Basement, and unfinished creator drafts are not retained. Uninstalling the app can remove local characters; share them as a backup first.
 
 ## Build and install
 
@@ -37,3 +37,13 @@ Use **Add off-person storage** for a cart, vehicle, or chest. Its contents stay
 on the sheet, outside the character's carried weight. Move items between storage
 and **On your person** as needed. Registered bags can move to off-person storage
 with their contents.
+
+## Share and import
+
+Tap **Share** on a saved character. **Share PDF** creates a readable character
+sheet. **Share character file** creates JSON with the character, combat state,
+equipment, storage, and spells. Both exports omit the private journal.
+
+On the receiving device, save the JSON attachment, open Character Creator,
+and tap **Import**. Legacy JSON shares from this app also work. If the name is
+already in use, Import saves a numbered copy.

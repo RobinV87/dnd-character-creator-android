@@ -13,13 +13,23 @@
     <button id="updates" class="text-button" hidden>Android updates</button>
   </header>
   <main class="collection">
-    <h1>Your characters</h1>
+    <div class="collection-heading">
+      <h1>Your characters</h1>
+      <button id="import-character" class="text-button" type="button">Import</button>
+    </div>
     <p id="notice" role="status"></p>
     <div id="characters"></div>
   </main>
   <nav class="home-actions" aria-label="Character actions">
     <button id="create" class="primary"><span aria-hidden="true">+</span> New character</button>
   </nav>
+  <dialog id="character-share" aria-labelledby="share-title">
+    <h2 id="share-title">Share character</h2>
+    <button type="button" data-share="pdf">Share PDF</button>
+    <button type="button" data-share="file">Share character file</button>
+    <p>To import, open Character Creator and tap Import. Your private journal stays on this device.</p>
+    <form method="dialog"><button type="submit">Cancel</button></form>
+  </dialog>
   <dialog id="character-sheet" aria-labelledby="sheet-title"></dialog>
   <script type="module" src="/app.js"></script>
 </body>

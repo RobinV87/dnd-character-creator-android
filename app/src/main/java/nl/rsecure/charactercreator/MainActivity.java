@@ -19,6 +19,7 @@ import java.io.IOException;
 public class MainActivity extends Activity {
  private WebView web;
  private AndroidUpdates updates;
+ private CharacterFiles characterFiles;
  @Override public void onCreate(Bundle state) { super.onCreate(state);
   WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
   FrameLayout content = new FrameLayout(this);
@@ -41,7 +42,8 @@ public class MainActivity extends Activity {
   web.getSettings().setAllowContentAccess(false);
   updates = new AndroidUpdates(this);
   web.addJavascriptInterface(updates, "AndroidUpdates");
-  web.addJavascriptInterface(new ShareBridge(), "AndroidShare");
+  characterFiles = new CharacterFiles(this, web);
+  web.addJavascriptInterface(characterFiles, "AndroidCharacterFiles");
   web.setWebViewClient(new WebViewClient() {
    @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
     if (!isAppUrl(request.getUrl())) return new WebResourceResponse("text/plain", "UTF-8", null);
@@ -60,10 +62,10 @@ public class MainActivity extends Activity {
   return "https".equals(url.getScheme()) && "app.local".equals(url.getHost())
       && (url.getPort() == -1 || url.getPort() == 443);
  }
- public class ShareBridge { @JavascriptInterface public void share(String data) { Intent intent = new Intent(Intent.ACTION_SEND); intent.setType("application/json"); intent.putExtra(Intent.EXTRA_TEXT, data); startActivity(Intent.createChooser(intent, "Share character JSON")); } }
  @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
   super.onActivityResult(requestCode, resultCode, data);
   updates.onActivityResult(requestCode);
+  characterFiles.onActivityResult(requestCode, resultCode, data);
  }
  @Override public void onBackPressed() {
   web.evaluateJavascript(

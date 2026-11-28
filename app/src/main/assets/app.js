@@ -1,3 +1,4 @@
+import { characterFile, characterPdf, readCharacterFile, saveImportedCharacter } from './characterTransfer.js';
 import { registerKnownBags } from './inventoryStorage.js';
 import { openCharacterSheet } from './characterSheetView.js';
 import { openCharacterCreator } from './characterCreator.js';
@@ -23,6 +24,38 @@ window.localApi = async (url, method, body) => {
  else throw Error('Unsupported local operation');
  write(all); return inv;
 };
+function openShare(slug) {
+ const dialog = document.querySelector('#character-share');
+ dialog.querySelector('[data-share="pdf"]').onclick = () => {
+  const record = read()[slug];
+  dialog.close();
+  window.AndroidCharacterFiles.sharePdf(slug, characterPdf(record));
+ };
+ dialog.querySelector('[data-share="file"]').onclick = () => {
+  const record = read()[slug];
+  dialog.close();
+  window.AndroidCharacterFiles.shareCharacter(slug, characterFile(record));
+ };
+ dialog.showModal();
+}
+
+window.importCharacterFile = text => {
+ const notice = document.querySelector('#notice');
+ try {
+  const record = readCharacterFile(text);
+  const current = read();
+  const name = saveImportedCharacter(current, record);
+  registerKnownBags(record.inventory);
+  write(current);
+  render();
+  notice.textContent = `${name} imported.`;
+ } catch (error) {
+  notice.textContent = error.message || 'Could not import the character.';
+ }
+};
+
+document.querySelector('#import-character').onclick = () => window.AndroidCharacterFiles.pickCharacter();
+
 function render() {
  const root = document.querySelector('#characters'); root.replaceChildren();
  const all = read();
@@ -53,10 +86,11 @@ function render() {
     );
   };
   actions.append(view);
-  const share=document.createElement('button'); share.className='text-button'; share.textContent='Share'; share.onclick=()=>{
-    const { character, inventory } = read()[slug];
-    AndroidShare.share(JSON.stringify({ character, inventory }, null, 2));
-  }; actions.append(share);
+  const share = document.createElement('button');
+  share.className = 'text-button';
+  share.textContent = 'Share';
+  share.onclick = () => openShare(slug);
+  actions.append(share);
   const del=document.createElement('button'); del.className='text-button'; del.textContent='Delete'; del.onclick=()=>{if(confirm('Delete ' + data.character.name + '?')){const current=read();delete current[slug];write(current);render()}}; actions.append(del); root.append(card);
  }
 }
@@ -68,3 +102,5 @@ if (window.AndroidUpdates) {
  updates.hidden = false;
  updates.onclick = () => window.AndroidUpdates.open();
 }
+
+window.AndroidCharacterFiles?.ready?.();

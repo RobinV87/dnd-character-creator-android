@@ -210,3 +210,34 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   border-left: 2px solid var(--line);
 }
 .inventory-bag-contents > summary { cursor: pointer; color: var(--accent); }
+
+.collection-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin-bottom: 16px;
+}
+.collection-heading h1 { margin: 0; }
+#character-share {
+  width: min(400px, calc(100% - 32px));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px;
+  background: var(--surface);
+  color: inherit;
+}
+#character-share::backdrop { background: #0009; }
+#character-share h2 { margin: 0 0 16px; }
+#character-share p { color: var(--muted); font-size: .875rem; }
+#character-share button {
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #111820;
+  color: var(--accent);
+}
