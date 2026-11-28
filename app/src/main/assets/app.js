@@ -33,3 +33,9 @@ function render() {
 }
 document.querySelector('#create').onclick=async()=>{try{await openCharacterCreator({name:'Player',isAdmin:false,campaignIds:[],onCreated:render})}catch(e){document.querySelector('#notice').textContent=e.message}};
 render();
+
+if (window.AndroidUpdates) {
+ const updates = document.querySelector('#updates');
+ updates.hidden = false;
+ updates.onclick = () => window.AndroidUpdates.open();
+}
