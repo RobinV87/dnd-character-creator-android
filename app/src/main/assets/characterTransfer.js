@@ -1,3 +1,4 @@
+import { validBusinesses } from './businessManager.js';
 import { validCombatResources } from './combatResources.js';
 import { validSidekicks } from './sidekicks.js';
 
@@ -46,6 +47,9 @@ export function readCharacterFile(text) {
     throw Error('This character file has invalid combat resources.');
   }
   if (!validSidekicks(inventory.sidekicks)) throw Error('This character file has invalid sidekicks.');
+  if (inventory.businesses != null && !validBusinesses(inventory.businesses, inventory.sidekicks)) {
+    throw Error('This character file has invalid business records.');
+  }
   if (inventory.attacks != null && (!Array.isArray(inventory.attacks) || !inventory.attacks.every(attack =>
     isRecord(attack) && typeof attack.name === 'string' && typeof attack.damage === 'string'))) {
     throw Error('This character file has invalid attacks.');

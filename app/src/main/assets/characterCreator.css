@@ -184,3 +184,15 @@
   border-color: var(--accent);
   background: var(--ember-tint);
 }
+
+#character-creator-dialog .cc-spell-choice {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  border-bottom: 1px solid var(--line);
+}
+#character-creator-dialog .cc-spell-choice > label {
+  margin: 0;
+  justify-content: center;
+  align-self: start;
+}
+#character-creator-dialog .cc-spell-choice > label input { margin: 0; }

@@ -51,7 +51,10 @@ function readSidekick(form, previous) {
   return sidekick;
 }
 
-export function showSidekicks(body, sidekicks, change, expanded) {
+export function showSidekicks(body, sidekicks, change, expanded, businesses) {
+  const assignments = new Map(businesses.flatMap(shop => shop.staff.map(worker => [
+    worker.sidekickId, `${worker.status === 'shop' ? 'Working in' : 'On adventure · Assigned to'} ${shop.name}`
+  ])));
   body.innerHTML = `
     <h3>Sidekicks</h3>
     <details class="inventory-location"><summary>Add sidekick</summary>
@@ -60,6 +63,7 @@ export function showSidekicks(body, sidekicks, change, expanded) {
     ${sidekicks.map((sidekick, index) => `<details class="inventory-location" data-sidekick="${index}"${expanded.has(sidekick.id) ? ' open' : ''}>
       <summary><strong>${escape(sidekick.name)}</strong>
         <span class="inventory-location-note muted">${escape(sidekick.role)} · Level ${sidekick.level} · AC ${sidekick.ac} · ${sidekick.hp} / ${sidekick.maxHp} HP</span>
+        ${assignments.has(sidekick.id) ? `<span class="inventory-location-note muted">${escape(assignments.get(sidekick.id))}</span>` : ''}
       </summary>
       <progress aria-label="${escape(sidekick.name)} hit points" value="${sidekick.hp}" max="${sidekick.maxHp}"></progress>
       <form data-sidekick-hp="${index}">
@@ -113,6 +117,9 @@ export function showSidekicks(body, sidekicks, change, expanded) {
       if (!confirm(`Remove ${name} from this character?`)) return;
       change(row => {
         row.inventory.sidekicks.splice(index, 1);
+        for (const shop of row.inventory.businesses ?? []) {
+          shop.staff = shop.staff.filter(worker => worker.sidekickId !== id);
+        }
         expanded.delete(id);
       });
     };

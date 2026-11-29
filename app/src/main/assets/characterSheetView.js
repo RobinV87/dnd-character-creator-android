@@ -1,3 +1,5 @@
+import { showBusinesses } from './businessManager.js';
+import { spellDescription } from './spellPreview.js';
 import { rechargeCombatResources, showCombatResources } from './combatResources.js';
 import { showSidekicks } from './sidekicks.js';
 import { xpTrack } from './dndXp.js';
@@ -50,7 +52,8 @@ export function openCharacterSheet(dialog, read, update, rules) {
   let section = 'Overview';
   const inventoryState = { expanded: new Set(), query: '', undo: null };
   const expandedSidekicks = new Set();
-  const sections = ['Overview', 'Combat', 'Sidekicks', 'Inventory', 'Spellbook', 'Journal'];
+  const businessState = { shop: null, stock: null };
+  const sections = ['Overview', 'Combat', 'Sidekicks', 'Inventory', 'Spellbook', 'Business', 'Journal'];
   dialog.innerHTML = `
     <header><button type="button" id="sheet-close" aria-label="Close character sheet">←</button>
       <div><h2 id="sheet-title"></h2><p class="muted sheet-subtitle"></p></div></header>
@@ -184,7 +187,18 @@ export function openCharacterSheet(dialog, read, update, rules) {
             status.textContent = error.message || 'Could not save the change.';
           }
         };
-        article.append(title, info, add);
+        if (isItem) {
+          article.append(title, info, add);
+        } else {
+          article.classList.add('spell-catalog-entry');
+          const preview = document.createElement('details');
+          const summary = document.createElement('summary');
+          summary.append(title, info);
+          const description = document.createElement('div');
+          description.innerHTML = spellDescription(entry);
+          preview.append(summary, description, add);
+          article.append(preview);
+        }
         results.append(article);
       }
       more.hidden = results.childElementCount >= matches.length;
@@ -471,15 +485,15 @@ export function openCharacterSheet(dialog, read, update, rules) {
         });
       });
     } else if (section === 'Sidekicks') {
-      showSidekicks(body, record.inventory.sidekicks ?? [], change, expandedSidekicks);
+      showSidekicks(body, record.inventory.sidekicks ?? [], change, expandedSidekicks, record.inventory.businesses ?? []);
+    } else if (section === 'Business') {
+      showBusinesses(body, record.inventory, change, businessState);
     } else if (section === 'Inventory') {
       showInventory(body, record, change, destination => openCatalog('item', destination), inventoryState);
     } else if (section === 'Spellbook') {
       body.innerHTML = `<h3>Known spells</h3><button type="button" id="sheet-browse">Browse spells</button>${spells.map(spell => `<details>
         <summary>${escape(spell.name)} · ${Number(spell.level) === 0 ? 'Cantrip' : `Level ${escape(spell.level)}`}</summary>
-        <p class="muted">${[spell.school, spell.castingTime, spell.range, spell.duration, Array.isArray(spell.components) ? spell.components.join(', ') : spell.components, spell.concentration ? 'Concentration' : '', spell.ritual ? 'Ritual' : ''].filter(Boolean).map(escape).join(' · ')}</p>
-        ${spell.material ? `<p>Materials: ${escape(spell.material)}</p>` : ''}
-        <p class="sheet-note">${escape(spell.description)}</p></details>`).join('') || '<p>No spells known yet.</p>'}`;
+        ${spellDescription(spell)}</details>`).join('') || '<p>No spells known yet.</p>'}`;
       body.querySelector('#sheet-browse').onclick = () => openCatalog('spell');
     } else {
       body.innerHTML = `<h3>Journal</h3><form id="sheet-journal">

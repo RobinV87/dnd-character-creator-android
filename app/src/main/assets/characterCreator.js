@@ -1,3 +1,4 @@
+import { spellDescription } from './spellPreview.js';
 // A guided character creator — Phase 2 added leveling (subclasses, ASI,
 // features to any level). Phase 3 adds spellcasting (slots, cantrips,
 // known/prepared spells). Phase 4 adds multiclassing (up to two classes)
@@ -676,7 +677,10 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
       `<div class="spellsearch"><input type="search" aria-label="Filter spells by name" placeholder="Filter by name…" data-filter-for="${name}"></div><div class="grid two" data-checklist="${name}">${list
         .map(
           (s) =>
-            `<label style="display:flex;gap:6px;align-items:baseline;width:auto" data-spell-name="${esc(s.name.toLowerCase())}"><input type="checkbox" name="${name}" value="${esc(s.name)}" ${picks.includes(s.name) ? "checked" : ""}> <span>${esc(s.name)} <small class="muted">(${s.level === 0 ? "cantrip" : "lvl " + s.level})</small></span></label>`,
+            `<div class="cc-spell-choice" data-spell-name="${esc(s.name.toLowerCase())}">
+              <label><input type="checkbox" name="${name}" value="${esc(s.name)}" aria-label="Choose ${esc(s.name)}" ${picks.includes(s.name) ? "checked" : ""}></label>
+              <details><summary>${esc(s.name)} <small class="muted">(${s.level === 0 ? "cantrip" : "lvl " + s.level})</small></summary>
+              ${spellDescription(s)}</details></div>`,
         )
         .join("")}</div><p class="muted" data-spell-count="${name}" aria-live="polite">Chosen ${picks.length} / ${cap}.</p>`;
     const picker = (predicate, picks, name, cap) => {
@@ -890,7 +894,7 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
       dialog.querySelectorAll("[data-filter-for]").forEach((input) => {
         input.oninput = () => {
           const q = input.value.trim().toLowerCase();
-          const list = dialog.querySelector(`[data-checklist="${input.dataset.filterFor}"]`);
+          const list = input.closest(".spellsearch").nextElementSibling;
           list.querySelectorAll("[data-spell-name]").forEach((row) => {
             row.style.display = row.dataset.spellName.includes(q) ? "" : "none";
           });

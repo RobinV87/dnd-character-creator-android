@@ -430,3 +430,22 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 }
 .inventory-catalog-target { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
 .inventory-catalog-target select { min-width: 0; }
+
+.sheet-body .spell-catalog-entry { display: block; }
+.spell-catalog-entry details { border: 0; padding: 0; }
+.spell-catalog-entry summary > p { margin-left: 16px; }
+.spell-description dl { margin: 6px 0; }
+.spell-description dl div { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.spell-description dt { font-weight: 700; }
+.spell-description dd { margin: 0; color: var(--muted); }
+
+[data-section="Business"] { --tab-mark: "▤"; }
+.sheet-body .business-card {
+  margin-block: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.business-card > summary { cursor: pointer; }
+.business-card > p { margin: 4px 0 8px; }
