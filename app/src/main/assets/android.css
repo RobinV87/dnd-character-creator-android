@@ -523,3 +523,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 }
 
 .app-bar-actions a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.rule-table { max-width: 100%; overflow-x: auto; margin-block: 12px; }
+.rule-table table { border-collapse: collapse; font-size: .875rem; }
+.rule-table th, .rule-table td { padding: 6px 10px; border: 1px solid var(--line); }
+.rule-table thead th { background: var(--surface-raised); }
+.rule-table th[scope="row"] { white-space: nowrap; }
+.rule-table td { min-width: 38px; }

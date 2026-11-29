@@ -1,3 +1,4 @@
+import { ruleDescription } from './ruleDescription.js';
 import { investigatorRitual, investigatorRitualLevel, warmageCantrips } from './classSpells.js';
 import { classSaves, cohortRules, effectiveSaves } from './classRules.js';
 import { spellDescription } from './spellPreview.js';
@@ -645,7 +646,7 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     const scales = scaleValueSummaries(ce);
     if (scales.length) html += `<h3 class="spacer">Class resources at level ${ce.entry.level}</h3><p class="muted">${scales.map((s) => `${esc(s.title)}: ${esc(String(s.value))}`).join(" · ")}</p>`;
     const higher = higherLevelFeatures(ce);
-    if (higher.length) html += `<h3 class="spacer">Features gained by level ${ce.entry.level}</h3>${higher.map((f) => `<p><strong>Lv${f.level} ${esc(f.name)}.</strong> ${esc(f.description)}</p>`).join("")}`;
+    if (higher.length) html += `<h3 class="spacer">Features gained by level ${ce.entry.level}</h3>${higher.map((f) => `<details><summary>Lv${f.level} ${esc(f.name)}</summary>${ruleDescription(f.description)}</details>`).join("")}`;
     return html;
   }
 
@@ -683,7 +684,7 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
                     )
                     .join("")}`,
               )
-              .join("")}<h3 class="spacer">Level 1 features</h3>${ce.classData.level1Features.map((f) => `<p><strong>${esc(f.name)}.</strong> ${esc(f.description)}</p>`).join("")}${renderLeveledClassExtras(ce)}</div>`
+              .join("")}<h3 class="spacer">Level 1 features</h3>${ce.classData.level1Features.map((f) => `<details><summary>${esc(f.name)}</summary>${ruleDescription(f.description)}</details>`).join("")}${renderLeveledClassExtras(ce)}</div>`
         : ""
     }</div>`;
   }
@@ -1001,7 +1002,11 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
         }
         if (ce.classData.choices.some((_, ci) => ce.entry.classChoicePicks[ci] == null)) return `Make ${ce.classData.name}'s class choice.`;
         for (const entry of extraChoiceEntries(ce)) {
-          if (ce.entry.extraChoicePicks[entry.key] == null) return `Make your ${ce.classData.name} level ${entry.level} choice (${entry.choice.label}).`;
+          if (ce.entry.extraChoicePicks[entry.key] == null) {
+            const first = dialog.querySelector(`[name="extra-${ce.idx}-${entry.key}"]`);
+            first?.closest('label')?.scrollIntoView({ block: 'center' });
+            return `Make your ${ce.classData.name} level ${entry.level} choice (${entry.choice.label}).`;
+          }
         }
         for (const lvl of asiLevelsToShow(ce)) {
           const pick = ce.entry.asiPicks[lvl];

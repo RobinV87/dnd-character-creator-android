@@ -1,3 +1,4 @@
+import { ruleDescription } from './ruleDescription.js';
 import { classFeatures, classSaveAdvantage, cohortRules, effectiveSaves, savingThrowOptions } from './classRules.js';
 import { bindHearts, heart } from './actionPins.js';
 import { showDowntime } from './downtime.js';
@@ -419,7 +420,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
           const features = classFeatures(cls);
           return features.length ? `<details><summary>${escape(cls.entry.name)} class features</summary>
             ${features.map(feature => `<details><summary>Level ${feature.level} · ${escape(feature.name)}</summary>
-              <p class="sheet-note">${escape(feature.description)}</p></details>`).join('')}</details>` : '';
+              ${ruleDescription(feature.description)}</details>`).join('')}</details>` : '';
         }).join('')}
         <h3>Experience</h3>
         <form id="sheet-xp"><label>Total XP<input name="xp" type="number" inputmode="numeric" min="0" required value="${xp.total}"></label>
@@ -550,7 +551,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
           <button>Roll save</button></form>
         ${saveReferences.length
           ? `<details><summary>Class features that affect saves</summary>
-            ${saveReferences.map(feature => `<details><summary>${escape(feature.name)}</summary><p class="sheet-note">${escape(feature.description)}</p></details>`).join('')}
+            ${saveReferences.map(feature => `<details><summary>${escape(feature.name)}</summary>${ruleDescription(feature.description)}</details>`).join('')}
           </details>` : ''}
         <section id="combat-effects"></section>
         <section id="combat-resources"></section>
