@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
  }
  @Override public void onBackPressed() {
   web.evaluateJavascript(
-      "(() => { const dialog = document.querySelector('dialog[open]');"
+      "(() => { const dialogs = document.querySelectorAll('dialog[open]'); const dialog = dialogs[dialogs.length - 1];"
       + " if (!dialog) return false;"
       + " const close = dialog.querySelector('#cc-close');"
       + " const previous = dialog.querySelector('#cc-back, #sheet-catalog-back, #inventory-back, #sheet-business-back');"

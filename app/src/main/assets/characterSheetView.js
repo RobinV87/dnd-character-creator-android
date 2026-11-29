@@ -1,9 +1,11 @@
-import { armorEffects, combatRoll, endConcentration, recordCombat, showActiveEffects, showCombatHistory } from './combatPlay.js';
-import { assignEquipmentId, availableAttacks, equippedArmorBonus } from './equipmentLoadouts.js';
+import { showDowntime } from './downtime.js';
+import { armorBreakdown, attackBreakdown, openStatBreakdown, spellDcBreakdown, statValue } from './statBreakdowns.js';
+import { combatRoll, endConcentration, recordCombat, showActiveEffects, showCombatHistory } from './combatPlay.js';
+import { assignEquipmentId, availableAttacks } from './equipmentLoadouts.js';
 import { showSpellbook } from './spellCasting.js';
 import { showBusinesses } from './businessManager.js';
 import { spellDescription } from './spellPreview.js';
-import { rechargeCombatResources, showCombatResources } from './combatResources.js';
+import { afterRollResources, rechargeCombatResources, showCombatResources, spendAfterRoll } from './combatResources.js';
 import { showSidekicks } from './sidekicks.js';
 import { xpTrack } from './dndXp.js';
 import { addInventoryItem, inventoryDestinations, showInventory } from './inventoryStorage.js';
@@ -55,21 +57,25 @@ export function openCharacterSheet(dialog, read, update, rules) {
   let section = 'Overview';
   const inventoryState = { expanded: new Set(), query: '', undo: null };
   const expandedSidekicks = new Set();
+  const downtimeState = {};
   const businessState = { shop: null, stock: null };
   const spellbookState = { prepared: false, open: null };
   let rollMode = 'normal';
-  const sections = ['Overview', 'Combat', 'Sidekicks', 'Inventory', 'Spellbook', 'History', 'Business', 'Journal'];
+  const sections = ['Overview', 'Combat', 'Sidekicks', 'Inventory', 'Spellbook', 'History', 'Business', 'Downtime', 'Journal'];
   dialog.innerHTML = `
     <header><button type="button" id="sheet-close" aria-label="Close character sheet">←</button>
       <div><h2 id="sheet-title"></h2><p class="muted sheet-subtitle"></p></div></header>
     <nav aria-label="Sheet sections"></nav>
     <div class="sheet-body" tabindex="0"></div>
-    <p class="sheet-status" role="status"></p>`;
+    <p class="sheet-status" role="status"></p>
+    <dialog class="action-dialog" id="stat-breakdown" aria-labelledby="stat-breakdown-title"></dialog>
+    <dialog class="action-dialog" id="after-roll" aria-labelledby="after-roll-title"></dialog>`;
   const title = dialog.querySelector('h2');
   const subtitle = dialog.querySelector('.sheet-subtitle');
   const nav = dialog.querySelector('nav');
   const body = dialog.querySelector('.sheet-body');
   const status = dialog.querySelector('[role=status]');
+  const inspector = dialog.querySelector('#stat-breakdown');
   title.textContent = read().character.name;
 
   function change(mutator, resetScroll = false) {
@@ -236,8 +242,36 @@ export function openCharacterSheet(dialog, read, update, rules) {
   const options = values => values.map(value => `<option value="${escape(value)}">${escape(value)}</option>`).join('');
   const emptyOption = '<option value="">Choose…</option>';
 
-  function showRoll(result) {
-    if (change(row => recordCombat(row.inventory, result))) status.textContent = result;
+  function showRoll(result, format = outcome => outcome.text) {
+    const original = format(result);
+    let id;
+    if (!change(row => { id = recordCombat(row.inventory, original); })) return;
+    status.textContent = original;
+    const resources = afterRollResources(read().inventory, result.target);
+    if (!resources.length) return;
+
+    const prompt = dialog.querySelector('#after-roll');
+    prompt.innerHTML = `<h3 id="after-roll-title">Spend after roll</h3>
+      <p>${escape(original)}</p>
+      <p class="muted">Choose one resource to spend a use. Rerolls replace the kept d20 and apply advantage or disadvantage again.</p>
+      <div class="sheet-actions">${resources.map((resource, index) =>
+        `<button type="button" data-spend="${index}">${escape(resource.name)} ·
+          ${resource.afterRoll.type === 'bonus' ? escape(resource.dice) : 'Reroll d20'} · ${resource.remaining} left</button>`).join('')}</div>
+      <p role="status" data-spend-error></p>
+      <form method="dialog"><button autofocus>Keep original roll</button></form>`;
+    for (const button of prompt.querySelectorAll('[data-spend]')) {
+      button.onclick = () => {
+        let revised;
+        const resource = resources[Number(button.dataset.spend)];
+        if (change(({ inventory }) => { revised = spendAfterRoll(inventory, id, resource.id, result, roll, format); })) {
+          status.textContent = revised;
+          prompt.close();
+        } else {
+          prompt.querySelector('[data-spend-error]').textContent = status.textContent;
+        }
+      };
+    }
+    prompt.showModal();
   }
 
   function bindAdvancement(classes) {
@@ -333,7 +367,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
           <div id="advance-choices"></div><button>Apply level-up</button></form></details>` : ''}`;
       body.querySelectorAll('[data-roll]').forEach(button => {
         button.onclick = () => showRoll(combatRoll(record.inventory, button.dataset.roll, 'check',
-          Number(button.dataset.modifier), rollMode, roll).text);
+          Number(button.dataset.modifier), rollMode, roll));
       });
       submit('#sheet-xp', data => change(row => { row.character.xp = integer(data.get('xp')); }));
       submit('#sheet-edit', data => change(row => {
@@ -364,21 +398,35 @@ export function openCharacterSheet(dialog, read, update, rules) {
       const attacks = record.inventory.attacks ?? [];
       const readyAttacks = new Set(availableAttacks(record.inventory));
       const carriedItems = (record.inventory.items ?? []).map((item, index) => ({item, index})).filter(({item}) => !item.locationId);
-      const gear = equippedArmorBonus(record.inventory), effects = armorEffects(record.inventory);
-      const manualAc = profile.ac !== '' && profile.ac != null ? Number(profile.ac) : NaN;
-      const baseAc = Number.isFinite(manualAc) ? manualAc : profile.stats?.DEX != null ? 10 + initiative : null;
-      const armor = baseAc === null ? '—' : baseAc + gear + effects;
+      const armor = armorBreakdown(profile, record.inventory);
+      const spellStats = casters.map(({classData}) => {
+        const ability = classData.spellAbility.toUpperCase();
+        return {
+          attack: attackBreakdown(`${classData.name} spell attack`, profile, record.inventory, ability, bonus),
+          dc: spellDcBreakdown(`${classData.name} spell save DC`, profile, ability, bonus)
+        };
+      });
+      const weaponStats = attacks.map(attack => attackBreakdown(
+        attack.name, profile, record.inventory, attack.ability, attack.proficient ? bonus : null));
+      const breakdowns = new Map([['ac', armor]]);
+      spellStats.forEach(({attack, dc}, index) => {
+        breakdowns.set(`spell-attack-${index}`, attack);
+        breakdowns.set(`spell-dc-${index}`, dc);
+      });
+      weaponStats.forEach((attack, index) => breakdowns.set(`weapon-${index}`, attack));
+      const shown = stat => statValue(stat) + (stat.terms.some(term => term.dice) ? ' + dice' : '');
       body.innerHTML = `
         <div class="sheet-stats">
-          <div>Armor class<strong>${armor}</strong><small>${[baseAc == null ? 'Set base AC in Overview' : `Base ${baseAc}`, gear ? `Gear ${signed(gear)}` : '', effects ? `Effects ${signed(effects)}` : ''].filter(Boolean).join(' · ')}</small></div>
+          <button type="button" class="stat-inspect" data-stat="ac">Armor class<strong>${statValue(armor)}</strong><small>${[armor.base == null ? 'Set base AC in Overview' : `Base ${armor.base}`, armor.gear ? `Gear ${signed(armor.gear)}` : '', armor.effects ? `Effects ${signed(armor.effects)}` : ''].filter(Boolean).join(' · ')}</small></button>
           <button type="button" id="sheet-initiative">Initiative<strong>${signed(initiative)}</strong></button>
           <div>Proficiency<strong>${signed(bonus)}</strong></div>
         </div>
         ${casters.map(({classData}, index) => {
-          const ability = classData.spellAbility.toUpperCase();
-          const attack = bonus + modifier(Number(profile.stats?.[ability]) || 10);
-          return `<p>${escape(classData.name)} · Spell attack ${signed(attack)} · Save DC ${8 + attack}</p>
-            <button type="button" data-spell-attack="${index}" data-bonus="${attack}">Roll ${escape(classData.name)} spell attack</button>`;
+          const { attack, dc } = spellStats[index];
+          return `<article class="spell-attack-stats"><strong>${escape(classData.name)}</strong>
+            <div class="sheet-actions"><button type="button" class="stat-inspect" data-stat="spell-attack-${index}">Spell attack ${shown(attack)}</button>
+            <button type="button" class="stat-inspect" data-stat="spell-dc-${index}">Save DC ${statValue(dc)}</button></div>
+            <button type="button" data-spell-attack="${index}">Roll ${escape(classData.name)} spell attack</button></article>`;
         }).join('')}
         <div class="sheet-actions">
           <button type="button" id="combat-cast">Cast a spell</button><button type="button" id="combat-history">Roll &amp; action history</button>
@@ -391,6 +439,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
         <section id="combat-resources"></section>
         <h3>Weapon attacks</h3>
         ${attacks.map((attack, index) => `<article><strong>${escape(attack.name)}</strong>
+          <button type="button" class="stat-inspect" data-stat="weapon-${index}" aria-label="${escape(attack.name)} attack bonus">To hit ${shown(weaponStats[index])}</button>
           <button type="button" data-attack="${index}"${readyAttacks.has(attack) ? '' : ' disabled'}>${readyAttacks.has(attack) ? 'Roll attack' : 'Weapon unequipped'}</button>
           <button type="button" data-remove-attack="${index}">Remove</button></article>`).join('')}
         <details><summary>Set up a weapon attack</summary><form id="sheet-attack">
@@ -423,6 +472,9 @@ export function openCharacterSheet(dialog, read, update, rules) {
           <button type="button" data-slot="${index}" data-delta="1" ${integer(slot.used) >= slot.max ? 'disabled' : ''}>Use</button>
           <button type="button" data-slot="${index}" data-delta="-1" ${!integer(slot.used) ? 'disabled' : ''}>Restore</button>
         </div>`).join('')}` : ''}`;
+      for (const button of body.querySelectorAll('[data-stat]')) {
+        button.onclick = () => openStatBreakdown(inspector, breakdowns.get(button.dataset.stat));
+      }
       showActiveEffects(body.querySelector('#combat-effects'), record.inventory, change);
       body.querySelector('#combat-cast').onclick = () => nav.querySelector('[data-section="Spellbook"]').click();
       body.querySelector('#combat-history').onclick = () => nav.querySelector('[data-section="History"]').click();
@@ -430,14 +482,14 @@ export function openCharacterSheet(dialog, read, update, rules) {
       for (const button of body.querySelectorAll('[data-spell-attack]')) {
         button.onclick = () => {
           const name = casters[Number(button.dataset.spellAttack)].classData.name;
-          showRoll(combatRoll(record.inventory, `${name} spell attack`, 'attack', Number(button.dataset.bonus), rollMode, roll).text);
+          showRoll(combatRoll(record.inventory, `${name} spell attack`, 'attack', spellStats[Number(button.dataset.spellAttack)].attack.base, rollMode, roll));
         };
       }
       submit('#combat-saving-throw', data => {
         const ability = data.get('ability');
         const trained = (profile.saveProficiencies ?? []).some(save => String(save).toUpperCase() === ability);
         const base = modifier(Number(profile.stats?.[ability]) || 10) + (trained ? bonus : 0);
-        showRoll(combatRoll(record.inventory, `${ability} save`, 'save', base, rollMode, roll).text);
+        showRoll(combatRoll(record.inventory, `${ability} save`, 'save', base, rollMode, roll));
       });
       showCombatResources(body.querySelector('#combat-resources'), record.inventory.combatResources ?? [],
         change, text => { status.textContent = text; }, roll);
@@ -463,7 +515,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
         if (saved && concentrationDc) status.textContent = `Concentration check: DC ${concentrationDc} Constitution save.`;
       });
       body.querySelector('#sheet-initiative').onclick = () =>
-        showRoll(combatRoll(record.inventory, 'Initiative', 'initiative', initiative, rollMode, roll).text);
+        showRoll(combatRoll(record.inventory, 'Initiative', 'initiative', initiative, rollMode, roll));
       submit('#sheet-attack', data => change(row => {
         const name = data.get('name').trim();
         if (!name) throw Error('Enter an attack name.');
@@ -478,12 +530,16 @@ export function openCharacterSheet(dialog, read, update, rules) {
           const damage = /^(\d{1,2})d(4|6|8|10|12|20)$/.exec(attack.damage);
           if (!damage) return;
           const mod = modifier(Number(profile.stats?.[attack.ability]) || 10);
-          const result = combatRoll(record.inventory, attack.name, 'attack', mod + (attack.proficient ? bonus : 0), rollMode, roll);
-          const damageDice = Array.from({ length: Number(damage[1]) * (result.natural === 20 ? 2 : 1) },
-            () => roll(Number(damage[2])));
-          const total = Math.max(0, damageDice.reduce((sum, value) => sum + value, mod));
-          const outcome = result.natural === 20 ? ' · Natural 20' : result.natural === 1 ? ' · Natural 1' : '';
-          showRoll(`${result.text} to hit${outcome} · ${total} damage (${damageDice.join(' + ')}; modifier ${signed(mod)})`);
+          const result = combatRoll(record.inventory, attack.name, 'attack', weaponStats[Number(button.dataset.attack)].base, rollMode, roll);
+          const rollDamage = () => Array.from({ length: Number(damage[1]) }, () => roll(Number(damage[2])));
+          const baseDice = rollDamage();
+          let criticalDice;
+          showRoll(result, outcome => {
+            const dice = outcome.natural === 20 ? [...baseDice, ...(criticalDice ??= rollDamage())] : baseDice;
+            const total = Math.max(0, dice.reduce((sum, value) => sum + value, mod));
+            const critical = outcome.natural === 20 ? ' · Natural 20' : outcome.natural === 1 ? ' · Natural 1' : '';
+            return `${outcome.text} to hit${critical} · ${total} damage (${dice.join(' + ')}; modifier ${signed(mod)})`;
+          });
         };
       });
       body.querySelectorAll('[data-remove-attack]').forEach(button => {
@@ -546,6 +602,8 @@ export function openCharacterSheet(dialog, read, update, rules) {
       showSidekicks(body, record.inventory.sidekicks ?? [], change, expandedSidekicks, record.inventory.businesses ?? []);
     } else if (section === 'Business') {
       showBusinesses(body, record.inventory, change, businessState);
+    } else if (section === 'Downtime') {
+      showDowntime(body, record.inventory, change, downtimeState);
     } else if (section === 'Inventory') {
       showInventory(body, record, change, destination => openCatalog('item', destination), inventoryState);
     } else if (section === 'Spellbook') {

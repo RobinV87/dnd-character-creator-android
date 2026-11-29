@@ -1,3 +1,4 @@
+import { validDowntime } from './downtime.js';
 import { validCombatPlay } from './combatPlay.js';
 import { validEquipmentLoadouts } from './equipmentLoadouts.js';
 import { validBusinesses } from './businessManager.js';
@@ -45,6 +46,7 @@ export function readCharacterFile(text) {
     }
     inventory[key] = entries;
   }
+  if (!validDowntime(inventory.downtime)) throw Error('This character file has invalid downtime records.');
   if (!validCombatPlay(inventory) || !validEquipmentLoadouts(inventory)) {
     throw Error('This character file has invalid combat or equipment data.');
   }

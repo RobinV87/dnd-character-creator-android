@@ -1,3 +1,5 @@
+import { addInventoryItem, inventoryDestinations } from './inventoryStorage.js';
+
 const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 })[ch]);
@@ -8,6 +10,49 @@ const gpInput = (name, label, value = '0') =>
   `<label>${label}<input name="${name}" type="number" min="0" max="99999999" step="0.01" value="${value}" required inputmode="decimal"></label>`;
 const quantityInput = (label, max = 999999) =>
   `<label>${label}<input name="quantity" type="number" min="1" max="${max}" value="1" required inputmode="numeric"></label>`;
+
+const stockFields = {
+  weight: value => Number.isFinite(Number(value)) && Number(value) >= 0 &&
+    (typeof value === 'number' || typeof value === 'string' && value.trim() !== ''),
+  category: value => typeof value === 'string',
+  rarity: value => typeof value === 'string',
+  source: value => typeof value === 'string',
+  value: value => value === null || Number.isFinite(value),
+  description: value => typeof value === 'string',
+  equipmentAcBonus: value => Number.isInteger(value) && Math.abs(value) <= 20,
+  loadoutId: value => typeof value === 'string' && value.length > 0,
+  bagAutoDisabled: value => typeof value === 'boolean'
+};
+
+function stockDetails(item) {
+  return Object.fromEntries(Object.entries(stockFields)
+    .filter(([key, valid]) => valid(item[key])).map(([key]) => [key, item[key]]));
+}
+
+function validActivity(entry) {
+  if (!entry || !Number.isFinite(entry.at)) return false;
+  if (entry.kind === 'downtime') {
+    return numbered(entry.days, 1) && entry.days <= 9999 &&
+      typeof entry.notes === 'string' && entry.notes.trim().length > 0 && entry.notes.length <= 1000 &&
+      numbered(entry.income) && numbered(entry.expenses);
+  }
+  if (['deposit', 'withdrawal'].includes(entry.kind)) {
+    return title(entry.name) && numbered(entry.quantity, 1) &&
+      typeof entry.location === 'string' && entry.location.trim().length > 0;
+  }
+  return ['sale', 'restock'].includes(entry.kind) && title(entry.name) &&
+    numbered(entry.quantity, 1) && numbered(entry.amount);
+}
+
+function activityText(entry) {
+  if (entry.kind === 'downtime') {
+    return `Downtime · ${entry.days} ${entry.days === 1 ? 'day' : 'days'} · +${coins(entry.income)} income · −${coins(entry.expenses)} expenses`;
+  }
+  const lot = `${entry.quantity} × ${entry.name}`;
+  if (entry.kind === 'deposit') return `Moved ${lot} from ${entry.location} into stock`;
+  if (entry.kind === 'withdrawal') return `Moved ${lot} from stock to ${entry.location}`;
+  return entry.kind === 'sale' ? `Sold ${lot} · +${coins(entry.amount)}` : `Restocked ${lot} · −${coins(entry.amount)}`;
+}
 
 export function validBusinesses(businesses, sidekicks = []) {
   if (!Array.isArray(businesses)) return false;
@@ -20,7 +65,9 @@ export function validBusinesses(businesses, sidekicks = []) {
     const stock = new Set();
     for (const entry of shop.stock) {
       if (!entry || typeof entry.id !== 'string' || !entry.id || stock.has(entry.id) ||
-          !title(entry.name) || !numbered(entry.quantity) || !numbered(entry.price)) return false;
+          !title(entry.name) || !numbered(entry.quantity) || !numbered(entry.price) ||
+          (entry.details !== undefined && (!entry.details || typeof entry.details !== 'object' || Array.isArray(entry.details) ||
+            Object.entries(entry.details).some(([key, value]) => !Object.hasOwn(stockFields, key) || !stockFields[key](value))))) return false;
       stock.add(entry.id);
     }
     for (const worker of shop.staff) {
@@ -28,9 +75,7 @@ export function validBusinesses(businesses, sidekicks = []) {
           !['shop', 'adventure'].includes(worker.status)) return false;
       assigned.add(worker.sidekickId);
     }
-    if (shop.history.some(entry => !entry || !['sale', 'restock'].includes(entry.kind) ||
-        !title(entry.name) || !numbered(entry.quantity, 1) || !numbered(entry.amount) ||
-        !Number.isFinite(entry.at))) return false;
+    if (!shop.history.every(validActivity)) return false;
   }
   return true;
 }
@@ -59,11 +104,15 @@ function transact(shop, item, kind, quantity, unitPrice) {
   if (!numbered(cash) || !numbered(stock) || stock > 999999) throw Error('That transaction exceeds the supported balance or stock.');
   shop.cash = cash;
   item.quantity = stock;
+  if (kind === 'sale' && item.details) delete item.details.loadoutId;
   shop.history.unshift({ kind, name: item.name, quantity, amount, at: Date.now() });
 }
 
 export function showBusinesses(root, inventory, change, state) {
   const businesses = inventory.businesses ?? [];
+  const destinations = inventoryDestinations(inventory);
+  const locationNames = new Map(destinations.map(location => [location.id, location.name]));
+  const transferable = (inventory.items ?? []).flatMap((item, index) => item.bagId ? [] : [{ item, index }]);
   const sidekicks = inventory.sidekicks ?? [];
   const assigned = new Set(businesses.flatMap(shop => shop.staff.map(worker => worker.sidekickId)));
   const available = sidekicks.filter(sidekick => !assigned.has(sidekick.id));
@@ -99,10 +148,34 @@ export function showBusinesses(root, inventory, change, state) {
       <button type="button" id="sheet-business-back">← Back to businesses</button>
       <h3>${escape(shop.name)}</h3>
       <div class="inventory-weight"><div><strong>Shop cash</strong><span>${coins(shop.cash)}</span></div></div>
+      <details class="inventory-location"><summary>Log downtime</summary>
+        <form id="business-downtime">
+          <label>Days spent<input name="days" type="number" min="1" max="9999" value="1" required inputmode="numeric"></label>
+          <label>What happened?<textarea name="notes" maxlength="1000" required></textarea></label>
+          ${gpInput('income', 'Additional income (gp)')}
+          ${gpInput('expenses', 'Additional expenses (gp)')}
+          <p class="muted">Sales and restocks already recorded are reflected in shop cash.</p>
+          <button>Save downtime</button>
+        </form>
+      </details>
       <h4>Stock</h4>
+      <details class="inventory-location"><summary>Move from inventory</summary>
+        ${transferable.length ? `<form id="business-deposit">
+          <label>Inventory item<select name="item">${transferable.map(({ item, index }) =>
+            `<option value="${index}">${escape(item.name)} × ${item.quantity ?? 1} ·
+              ${escape(locationNames.get(item.locationId) ?? destinations[0].name)}${item.equipped ? ' · Equipped' : ''}</option>`).join('')}</select></label>
+          ${quantityInput('Quantity to move')}
+          <button>Move to stock</button></form>` : '<p class="muted">No transferable items in inventory.</p>'}
+        <p class="muted">Move individual items out of bags, chests, or other storage. Registered bags stay in inventory.</p>
+      </details>
       ${shop.stock.map((item, index) => `<details class="business-card" data-stock="${index}"${state.stock === item.id ? ' open' : ''}>
-        <summary><strong>${escape(item.name)}</strong> · ${item.quantity} in stock · ${coins(item.price)} each</summary>
+        <summary><strong>${escape(item.name)}</strong> · ${item.quantity} in stock · ${coins(item.price)} each${item.details?.weight != null ? ` · ${escape(item.details.weight)} lb each` : ''}</summary>
         ${item.quantity ? `<form data-sale="${index}">${quantityInput('Quantity to sell', item.quantity)}<button>Record sale</button></form>` : '<p class="muted">Out of stock.</p>'}
+        ${item.quantity ? `<details class="inventory-location"><summary>Move to inventory</summary>
+          <form data-withdraw="${escape(item.id)}">${quantityInput('Quantity to take', Math.min(item.quantity, 999999))}
+            <label>Destination<select name="destination">${destinations.map(location =>
+              `<option value="${escape(location.id)}">${escape(location.name)}</option>`).join('')}</select></label>
+            <button>Take from stock</button></form></details>` : ''}
         <form data-restock="${index}">${quantityInput('Quantity to restock')}
           ${gpInput('cost', 'Restock cost per unit (gp)')}<button>Restock</button></form>
         <form data-price="${index}">${gpInput('price', 'Sale price per unit (gp)', item.price / 100)}
@@ -126,10 +199,13 @@ export function showBusinesses(root, inventory, change, state) {
       ${available.length ? `<form id="business-staff"><label>Sidekick<select name="sidekick">
         ${available.map(sidekick => `<option value="${escape(sidekick.id)}">${escape(sidekick.name)}</option>`).join('')}</select></label>
         <button>Assign to shop</button></form>` : '<p class="muted">Add an available sidekick from the Sidekicks tab.</p>'}
-      ${shop.history.length ? `<details class="inventory-location"><summary>Transaction history</summary>
-        ${shop.history.map(entry => `<p>${entry.kind === 'sale' ? 'Sold' : 'Restocked'} ${entry.quantity} × ${escape(entry.name)} ·
-          ${entry.kind === 'sale' ? '+' : '−'}${coins(entry.amount)}
-          <small class="muted">${escape(new Date(entry.at).toLocaleString())}</small></p>`).join('')}</details>` : ''}
+      <details class="inventory-location"${state.history === shop.id ? ' open' : ''}>
+        <summary>Shop activity</summary>
+        ${shop.history.map(entry => `<article><strong>${escape(activityText(entry))}</strong>
+          ${entry.kind === 'downtime' ? `<p class="sheet-note">${escape(entry.notes)}</p>` : ''}
+          <p class="muted"><small>${escape(new Date(entry.at).toLocaleString())}</small></p></article>`).join('')
+          || '<p class="muted">No activity recorded yet.</p>'}
+      </details>
       <details class="inventory-location"><summary>Business settings</summary>
         <form id="business-rename"><label>Business name<input name="name" maxlength="100" required value="${escape(shop.name)}"></label>
           <button>Save name</button></form>
@@ -144,6 +220,78 @@ export function showBusinesses(root, inventory, change, state) {
       if (!stored) throw Error('This business no longer exists.');
       action(stored, inv);
     };
+    bindForm('#business-downtime', (inv, data) => edit(inv, stored => {
+      const days = Number(data.get('days'));
+      const notes = data.get('notes').trim();
+      const income = copper(data.get('income'));
+      const expenses = copper(data.get('expenses'));
+      if (!numbered(days, 1) || days > 9999 || !notes || notes.length > 1000) {
+        throw Error('Enter 1 to 9,999 days and a note about what happened.');
+      }
+      const cash = stored.cash + (income - expenses);
+      if (!numbered(cash)) throw Error('The shop cannot cover those expenses or the balance is too large.');
+      stored.cash = cash;
+      stored.history.unshift({ kind: 'downtime', days, notes, income, expenses, at: Date.now() });
+      state.history = stored.id;
+    }));
+    const deposit = root.querySelector('#business-deposit');
+    if (deposit) {
+      const updateMax = () => {
+        deposit.elements.quantity.max = Math.min(inventory.items[Number(deposit.elements.namedItem("item").value)].quantity ?? 1, 999999);
+      };
+      deposit.elements.namedItem("item").onchange = () => {
+        updateMax();
+        deposit.elements.quantity.value = '1';
+      };
+      updateMax();
+    }
+    bindForm('#business-deposit', (inv, data) => edit(inv, stored => {
+      const index = Number(data.get('item'));
+      const item = inv.items?.[index];
+      const quantity = itemQuantity(data.get('quantity'));
+      if (!item || item.bagId || quantity > (item.quantity ?? 1)) throw Error('That quantity is no longer available to move.');
+      const name = item.name.trim();
+      if (!title(name)) throw Error('Shop stock names must be 100 characters or fewer.');
+      const fullStack = quantity === (item.quantity ?? 1);
+      const details = stockDetails(item);
+      if (!fullStack) delete details.loadoutId;
+      const key = JSON.stringify(details);
+      const sameName = stored.stock.filter(entry => entry.name.toLowerCase() === name.toLowerCase());
+      let stock = details.loadoutId ? null : sameName.find(entry => JSON.stringify(stockDetails(entry.details ?? {})) === key);
+      if (!stock) {
+        stock = { id: crypto.randomUUID(), name, quantity: 0, price: sameName[0]?.price ?? 0, details };
+        stored.stock.push(stock);
+      }
+      if (stock.quantity + quantity > 999999) throw Error('That stock line cannot hold more than 999,999 items.');
+      stock.quantity += quantity;
+      const location = locationNames.get(item.locationId) ?? destinations[0].name;
+      if (fullStack) inv.items.splice(index, 1);
+      else item.quantity -= quantity;
+      stored.history.unshift({ kind: 'deposit', name, quantity, location, at: Date.now() });
+      state.stock = stock.id;
+      state.history = stored.id;
+    }));
+    for (const form of root.querySelectorAll('[data-withdraw]')) {
+      form.onsubmit = event => {
+        event.preventDefault();
+        const data = new FormData(form);
+        change(({ inventory: inv }) => edit(inv, stored => {
+          const stock = stored.stock.find(item => item.id === form.dataset.withdraw);
+          const quantity = itemQuantity(data.get('quantity'));
+          if (!stock || quantity > stock.quantity) throw Error('There is not enough stock to move.');
+          const destination = data.get('destination');
+          const details = stockDetails(stock.details ?? {});
+          if (details.loadoutId && inv.items?.some(item => item.loadoutId === details.loadoutId)) delete details.loadoutId;
+          addInventoryItem(inv, { ...details, name: stock.name, quantity }, destination);
+          stock.quantity -= quantity;
+          if (stock.details) delete stock.details.loadoutId;
+          const location = locationNames.get(destination);
+          stored.history.unshift({ kind: 'withdrawal', name: stock.name, quantity, location, at: Date.now() });
+          state.stock = stock.id;
+          state.history = stored.id;
+        }));
+      };
+    }
     bindForm('#business-rename', (inv, data) => edit(inv, stored => {
       const name = data.get('name').trim();
       if (!title(name)) throw Error('Enter a business name.');

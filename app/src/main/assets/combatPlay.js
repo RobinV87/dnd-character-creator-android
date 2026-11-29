@@ -21,7 +21,7 @@ export function validCombatPlay(inventory) {
     typeof effect.dice === 'string' && (!effect.dice || dicePattern.test(effect.dice)) &&
     (!effect.targets.includes('ac') || !effect.dice) && validRounds(effect.rounds)) &&
     Array.isArray(log) && log.every(entry => entry && typeof entry.id === 'string' &&
-      typeof entry.text === 'string' && Number.isFinite(entry.at)) &&
+      typeof entry.text === 'string' && (entry.revised === undefined || typeof entry.revised === 'string') && Number.isFinite(entry.at)) &&
     (!concentration || typeof concentration.name === 'string' && validRounds(concentration.rounds));
 }
 
@@ -29,6 +29,7 @@ export function recordCombat(inventory, text, spend) {
   const id = crypto.randomUUID();
   inventory.rollLog = [{ id, text, at: Date.now() }, ...(inventory.rollLog ?? [])].slice(0, 100);
   if (spend) inventory.undoSpend = { ...spend, id };
+  return id;
 }
 
 export function endConcentration(inventory) {
@@ -36,26 +37,38 @@ export function endConcentration(inventory) {
   inventory.activeEffects = (inventory.activeEffects ?? []).filter(effect => !effect.concentration);
 }
 
-export function armorEffects(inventory) {
-  return (inventory.activeEffects ?? []).filter(effect => effect.targets.includes('ac'))
-    .reduce((sum, effect) => sum + effect.flat, 0);
+export function effectsForTarget(inventory, target) {
+  return (inventory.activeEffects ?? []).filter(effect => effect.targets.includes(target));
 }
 
 export function combatRoll(inventory, name, target, base, mode, roll) {
   const dice = [roll(20)];
   if (mode !== 'normal') dice.push(roll(20));
-  const natural = mode === 'advantage' ? Math.max(...dice) : mode === 'disadvantage' ? Math.min(...dice) : dice[0];
-  const terms = [`d20: ${dice.join(', ')}${dice.length === 2 ? ` (${mode}, kept ${natural})` : ''}`, `base ${signed(base)}`];
-  let total = natural + base;
-  for (const effect of inventory.activeEffects ?? []) {
-    if (!effect.targets.includes(target)) continue;
+  const terms = [`base ${signed(base)}`];
+  let modifier = base;
+  for (const effect of effectsForTarget(inventory, target)) {
     const match = effect.dice.match(dicePattern);
     const dice = match ? Array.from({ length: Number(match[2]) }, () => roll(Number(match[3]))) : [];
     const bonus = effect.flat + (match?.[1] === '-' ? -1 : 1) * dice.reduce((sum, value) => sum + value, 0);
-    total += bonus;
+    modifier += bonus;
     terms.push(`${effect.name} ${signed(bonus)}${match ? ` (${effect.dice}: ${dice.join(', ')})` : ''}`);
   }
-  return { natural, text: `${name}: ${total} · ${terms.join(' · ')}` };
+  function format(d20s, adjustment = 0, detail = '') {
+    const natural = mode === 'advantage' ? Math.max(...d20s) : mode === 'disadvantage' ? Math.min(...d20s) : d20s[0];
+    const d20 = `d20: ${d20s.join(', ')}${d20s.length === 2 ? ` (${mode}, kept ${natural})` : ''}`;
+    return { natural, text: `${name}: ${natural + modifier + adjustment} · ${[d20, ...terms, ...(detail ? [detail] : [])].join(' · ')}` };
+  }
+  const original = format(dice);
+  return {
+    ...original,
+    target,
+    addBonus: (bonus, detail) => format(dice, bonus, detail),
+    reroll: (replacement, name) => {
+      const revised = [...dice];
+      revised[dice.indexOf(original.natural)] = replacement;
+      return format(revised, 0, `${name}: rerolled ${original.natural} → ${replacement}`);
+    }
+  };
 }
 
 export function concentrationRounds(duration) {
@@ -131,7 +144,9 @@ export function showActiveEffects(root, inventory, change) {
 export function showCombatHistory(root, inventory, change) {
   const pending = inventory.undoSpend;
   root.innerHTML = `<h3>Roll & action history</h3>${(inventory.rollLog ?? []).map(entry =>
-    `<article><p>${escape(entry.text)}</p><small class="muted">${escape(new Date(entry.at).toLocaleString())}</small>
+    `<article>${entry.revised
+      ? `<p><strong>Original</strong> · ${escape(entry.text)}</p><p><strong>Revised</strong> · ${escape(entry.revised)}</p>`
+      : `<p>${escape(entry.text)}</p>`}<small class="muted">${escape(new Date(entry.at).toLocaleString())}</small>
       ${pending?.id === entry.id ? '<button type="button" id="history-undo">Undo spend</button>' : ''}</article>`).join('')
       || '<p class="muted">Your rolls and actions will appear here.</p>'}`;
   const undo = root.querySelector('#history-undo');
@@ -143,9 +158,12 @@ export function showCombatHistory(root, inventory, change) {
       slot.used--;
     } else if (spend?.kind === 'resource') {
       const resource = inventory.combatResources?.find(entry => entry.id === spend.resourceId);
-      if (!resource?.canUndo || resource.remaining >= resource.max) throw Error('That resource has changed.');
+      const entry = inventory.rollLog?.find(row => row.id === spend.id);
+      if (!resource || resource.max === null || resource.remaining >= resource.max ||
+          (!entry?.revised && !resource.canUndo)) throw Error('That resource has changed.');
       resource.remaining++;
       resource.canUndo = false;
+      if (entry?.revised) delete entry.revised;
     } else throw Error('There is no spend to undo.');
     delete inventory.undoSpend;
     recordCombat(inventory, 'Resource spend undone.');

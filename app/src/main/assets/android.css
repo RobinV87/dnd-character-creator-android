@@ -351,6 +351,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 [data-section="Sidekicks"] { --tab-mark: "♧"; }
 [data-section="Inventory"] { --tab-mark: "▣"; }
 [data-section="Spellbook"] { --tab-mark: "✧"; }
+[data-section="Downtime"] { --tab-mark: "◷"; }
 [data-section="Journal"] { --tab-mark: "≡"; }
 
 .sheet-body .sheet-hero {
@@ -452,3 +453,19 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 [data-section="History"] { --tab-mark: "↶"; }
 #character-sheet button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+#character-sheet .stat-inspect { border-color: var(--accent); }
+#character-sheet .spell-attack-stats .sheet-actions { margin-block: 6px; }
+.stat-breakdown-name { margin-block: 0 12px; }
+.stat-breakdown-terms { margin: 0; }
+.stat-breakdown-terms > div {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.stat-breakdown-terms dt { min-width: 0; overflow-wrap: anywhere; }
+.stat-breakdown-terms dt small { display: block; color: var(--muted); }
+.stat-breakdown-terms dd { margin: 0; color: var(--accent); white-space: nowrap; }

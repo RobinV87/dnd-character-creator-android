@@ -8,9 +8,12 @@ export function assignEquipmentId(item) {
   return item.loadoutId ||= crypto.randomUUID();
 }
 
+export function equippedArmorItems(inventory) {
+  return (inventory.items ?? []).filter(item => onPerson(item) && item.equipped && Number(item.equipmentAcBonus));
+}
+
 export function equippedArmorBonus(inventory) {
-  return (inventory.items ?? []).filter(item => onPerson(item) && item.equipped)
-    .reduce((sum, item) => sum + (Number(item.equipmentAcBonus) || 0), 0);
+  return equippedArmorItems(inventory).reduce((sum, item) => sum + Number(item.equipmentAcBonus), 0);
 }
 
 export function availableAttacks(inventory) {
