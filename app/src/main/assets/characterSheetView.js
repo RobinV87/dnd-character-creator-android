@@ -1,3 +1,4 @@
+import { bindHearts, heart } from './actionPins.js';
 import { showDowntime } from './downtime.js';
 import { armorBreakdown, attackBreakdown, openStatBreakdown, spellDcBreakdown, statValue } from './statBreakdowns.js';
 import { combatRoll, endConcentration, recordCombat, showActiveEffects, showCombatHistory } from './combatPlay.js';
@@ -332,10 +333,24 @@ export function openCharacterSheet(dialog, read, update, rules) {
       const xp = xpTrack(record.character.level, record.character.xp);
       const proficiency = 2 + Math.floor((xp.level - 1) / 4);
       const pins = record.inventory.pinnedActions ?? [];
-      const choices = [
-        ...abilities.map(ability => ({ type: 'check', id: ability, label: ability + ' check' })),
-        ...(record.inventory.attacks ?? []).map((attack, index) => ({ type: 'attack', index, label: attack.name })),
-        ...spells.map((spell, index) => ({ type: 'spell', index, label: spell.name }))
+      const skillsByAbility = {
+        STR: ['Athletics'],
+        DEX: ['Acrobatics', 'Sleight of Hand', 'Stealth'],
+        INT: ['Arcana', 'History', 'Investigation', 'Nature', 'Religion'],
+        WIS: ['Animal Handling', 'Insight', 'Medicine', 'Perception', 'Survival'],
+        CHA: ['Deception', 'Intimidation', 'Performance', 'Persuasion']
+      };
+      const abilityNames = ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma'];
+      const proficiencies = [
+        ...(profile.skillProficiencies ?? []).map(name => ({
+          name, kind: 'check',
+          ability: Object.keys(skillsByAbility).find(key => skillsByAbility[key].some(skill =>
+            skill.toLowerCase() === String(name).trim().toLowerCase()))
+        })),
+        ...(profile.saveProficiencies ?? []).map(name => ({
+          name: name + ' save', kind: 'save',
+          ability: abilities.find((key, index) => [key, abilityNames[index].toUpperCase()].includes(String(name).trim().toUpperCase()))
+        }))
       ];
       const resolved = pins.map(pin => {
         const entries = pin.type === 'attack' ? record.inventory.attacks : pin.type === 'spell' ? spells : [];
@@ -350,11 +365,8 @@ export function openCharacterSheet(dialog, read, update, rules) {
         <h3>Pinned actions</h3>
         ${resolved.map((pin, index) => `<article><div class="sheet-actions">
           <button type="button" data-run-pin="${index}"${pin.name ? '' : ' disabled'}>${escape(pin.name ?? 'Action unavailable')}${pin.type === 'spell' && pin.name ? ' · Open spell' : ''}</button>
-          <button type="button" data-remove-pin="${index}" aria-label="Unpin ${escape(pin.name ?? 'unavailable action')}">Unpin</button>
+          <button type="button" class="pin-heart" data-remove-pin="${index}" aria-label="Unpin ${escape(pin.name ?? 'unavailable action')}">♥</button>
         </div></article>`).join('') || '<p class="muted">Pin a favorite attack, spell, or ability check.</p>'}
-        <form id="pin-action"><label>Action<select name="choice">${choices.map((choice, index) =>
-          `<option value="${index}">${escape(choice.label)} · ${choice.type}</option>`).join('')}</select></label>
-          <button>Pin action</button></form>
         <h3>Pinned notes</h3>
         ${(record.inventory.pinnedNotes ?? []).map((note, index) => `<article><p class="sheet-note">${escape(note)}</p>
           <button type="button" data-unpin-note="${index}">Remove pin</button></article>`).join('')}
@@ -364,9 +376,9 @@ export function openCharacterSheet(dialog, read, update, rules) {
         <h3>Ability scores</h3>
         <div class="sheet-stats">${abilities.map(ability => {
           const score = Number(profile.stats?.[ability]);
-          return Number.isFinite(score) ? `<button type="button" data-roll="${ability}"
+          return Number.isFinite(score) ? `<div class="ability-action"><button type="button" data-roll="${ability}"
             data-modifier="${modifier(score)}" aria-label="Roll ${ability}">${ability}
-            <strong>${score}</strong><small>${signed(modifier(score))}</small></button>`
+            <strong>${score}</strong><small>${signed(modifier(score))}</small></button>${heart(ability + ' check', 'check', ability, ability, pins)}</div>`
             : `<div>${ability}<strong>—</strong></div>`;
         }).join('')}</div>
         <p>Speed ${escape(profile.speed || '—')}${profile.speed ? ' ft' : ''} · Proficiency ${signed(proficiency)}</p>
@@ -381,8 +393,9 @@ export function openCharacterSheet(dialog, read, update, rules) {
           <button>Save changes</button></form>
         </details>
         <h3>Proficiencies</h3>
-        <p>Skills: ${(profile.skillProficiencies ?? []).map(escape).join(', ') || '—'}</p>
-        <p>Saves: ${(profile.saveProficiencies ?? []).map(escape).join(', ') || '—'}</p>
+        <div class="sheet-actions">${proficiencies.map(({name, ability}, index) => ability
+          ? `<button type="button" data-roll-proficiency="${index}">Roll ${escape(name)}</button>`
+          : `<span>${escape(name)}</span>`).join('') || '—'}</div>
         ${profile.highlights?.length ? `<h3>Features</h3><ul>${profile.highlights.map(text => `<li>${escape(text)}</li>`).join('')}</ul>` : ''}
         <h3>Experience</h3>
         <form id="sheet-xp"><label>Total XP<input name="xp" type="number" inputmode="numeric" min="0" required value="${xp.total}"></label>
@@ -396,17 +409,14 @@ export function openCharacterSheet(dialog, read, update, rules) {
         button.onclick = () => showRoll(combatRoll(record.inventory, button.dataset.roll, 'check',
           Number(button.dataset.modifier), rollMode, roll));
       });
-      submit('#pin-action', data => change(({ inventory }) => {
-        const choice = choices[Number(data.get('choice'))];
-        if (!choice) throw Error('Choose an action.');
-        const entries = choice.type === 'attack' ? inventory.attacks : inventory.spells;
-        const entry = choice.type === 'check' ? null : entries?.[choice.index];
-        if (choice.type !== 'check' && !entry) throw Error('That action is no longer available.');
-        const id = entry ? (entry.pinId ||= crypto.randomUUID()) : choice.id;
-        const pins = inventory.pinnedActions ??= [];
-        if (pins.some(pin => pin.type === choice.type && pin.id === id)) throw Error('This action is already pinned.');
-        pins.push({ type: choice.type, id });
-      }));
+      bindHearts(body, change);
+      for (const button of body.querySelectorAll('[data-roll-proficiency]')) {
+        button.onclick = () => {
+          const {name, kind, ability} = proficiencies[Number(button.dataset.rollProficiency)];
+          const bonus = modifier(Number(profile.stats?.[ability]) || 10) + proficiency;
+          showRoll(combatRoll(record.inventory, name, kind, bonus, rollMode, roll));
+        };
+      }
       for (const button of body.querySelectorAll('[data-remove-pin]')) {
         button.onclick = () => change(({ inventory }) => inventory.pinnedActions.splice(Number(button.dataset.removePin), 1));
       }
@@ -514,6 +524,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
         ${attacks.map((attack, index) => `<article><strong>${escape(attack.name)}</strong>
           <button type="button" class="stat-inspect" data-stat="weapon-${index}" aria-label="${escape(attack.name)} attack bonus">To hit ${shown(weaponStats[index])}</button>
           <button type="button" data-attack="${index}"${readyAttacks.has(attack) ? '' : ' disabled'}>${readyAttacks.has(attack) ? 'Roll attack' : 'Weapon unequipped'}</button>
+          ${heart(attack.name, 'attack', index, attack.pinId, record.inventory.pinnedActions)}
           <button type="button" data-remove-attack="${index}">Remove</button></article>`).join('')}
         <details><summary>Set up a weapon attack</summary><form id="sheet-attack">
           <label>Attack name<input name="name" required maxlength="80"></label>
@@ -597,6 +608,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
           ...(data.get('equipment') !== '' ? { equipmentId: assignEquipmentId(row.inventory.items[Number(data.get('equipment'))]) } : {})
         });
       }));
+      bindHearts(body, change);
       body.querySelectorAll('[data-attack]').forEach(button => {
         button.onclick = () => {
           const attack = attacks[Number(button.dataset.attack)];

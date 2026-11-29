@@ -1,3 +1,4 @@
+import { bindHearts, heart } from './actionPins.js';
 import { concentrationRounds, endConcentration, recordCombat } from './combatPlay.js';
 import { spellDescription } from './spellPreview.js';
 
@@ -32,6 +33,7 @@ export function showSpellbook(root, inventory, change, browse, state) {
       ];
       return `<details data-spell-card="${index}"${state.open === index ? ' open' : ''}>
         <summary>${escape(spell.name)} · ${level === 0 ? 'Cantrip' : `Level ${escape(spell.level)}`}${spell.prepared ? ' · Prepared' : ''}</summary>
+        ${heart(spell.name, 'spell', index, spell.pinId, inventory.pinnedActions)}
         ${spellDescription(spell)}
         <button type="button" data-prepare="${index}">${spell.prepared ? 'Unprepare' : 'Prepare'}</button>
         ${castOptions.length ? `<form data-cast="${index}">
@@ -41,6 +43,7 @@ export function showSpellbook(root, inventory, change, browse, state) {
       </details>`;
     }).join('') || '<p class="muted">No spells to show.</p>'}`;
   root.querySelector('#sheet-browse').onclick = browse;
+  bindHearts(root, change, button => { state.open = Number(button.dataset.pinKey); });
   const search = root.querySelector('#spell-search');
   search.oninput = () => {
     const position = search.selectionStart;

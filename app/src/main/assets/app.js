@@ -1,3 +1,4 @@
+import './selectPicker.js';
 import { readTradePackage, receiveTrade, tradeSummary } from './tradePackages.js';
 import { backupFile, readBackupFile, characterFile, characterPdf, readCharacterFile, saveImportedCharacter } from './characterTransfer.js';
 import { registerKnownBags } from './inventoryStorage.js';
@@ -209,6 +210,7 @@ function render() {
   root.append(empty); return; }
  for (const [slug, data] of Object.entries(all)) {
   const card = document.createElement('section'); card.className='card';
+  card.dataset.characterName = data.character.name.toLowerCase();
   const identity = document.createElement('div');
   identity.className = 'card-identity';
   const crest = document.createElement('span');
@@ -257,12 +259,15 @@ function render() {
   actions.append(view);
   const del=document.createElement('button'); del.className='text-button'; del.textContent='Delete'; del.onclick=()=>{if(confirm('Delete ' + data.character.name + '?')){const current=read();delete current[slug];write(current);render()}}; actions.append(del); root.append(card);
  }
+ partySearch.oninput();
 }
 const partySearch = document.querySelector('#party-item-search');
 partySearch.oninput = () => {
  const root = document.querySelector('#party-item-results');
  root.replaceChildren();
  const query = partySearch.value.trim().toLowerCase();
+ const cards = [...document.querySelectorAll('#characters [data-character-name]')];
+ for (const card of cards) card.hidden = !card.dataset.characterName.includes(query);
  if (!query) return;
  for (const row of Object.values(read())) {
   const inventory = row.inventory;
@@ -289,7 +294,7 @@ partySearch.oninput = () => {
    root.append(line);
   }
  }
- if (!root.childElementCount) root.textContent = 'No matching items.';
+ if (!root.childElementCount && !cards.some(card => !card.hidden)) root.textContent = 'No matching characters or items.';
 };
 const creator = { name: 'Player', isAdmin: false, campaignIds: [], onCreated: render, saveCharacter, loadDraft, saveDraft };
 const randomDialog = document.querySelector('#random-character');

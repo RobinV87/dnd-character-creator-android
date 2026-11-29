@@ -469,3 +469,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .stat-breakdown-terms dt { min-width: 0; overflow-wrap: anywhere; }
 .stat-breakdown-terms dt small { display: block; color: var(--muted); }
 .stat-breakdown-terms dd { margin: 0; color: var(--accent); white-space: nowrap; }
+
+.collection-heading:has(+ .home-transfer) { margin-bottom: 6px; }
+.home-transfer { gap: 6px; margin-bottom: 12px; }
+#party-item-search { width: 100%; margin-bottom: 8px; }
+#characters .card[hidden] { display: none; }
+#select-picker { max-height: min(75dvh, 520px); overflow: hidden; }
+#select-picker-options { max-height: min(48dvh, 340px); overflow: auto; }
+#select-picker-options [aria-current="true"] { border-color: var(--accent); background: var(--ember-tint); }
+.sheet-body .pin-heart { min-width: 44px; min-height: 44px; padding: 4px 10px; font-size: 1.2rem; }
+.sheet-body .ability-action { display: flex; align-items: center; justify-content: space-between; padding: 4px; }
+.ability-action > [data-roll] { flex: 1; min-width: 0; display: grid; justify-items: center; }

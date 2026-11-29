@@ -15,16 +15,14 @@
   <main class="collection">
     <div class="collection-heading">
       <h1>Your characters</h1>
-      <button id="character-transfer-menu" class="text-button" type="button">Import / export character</button>
     </div>
-    <div class="card-actions">
+    <div class="card-actions home-transfer">
+      <button id="character-transfer-menu" class="text-button" type="button">Import / export character</button>
       <button id="receive-trade" class="text-button" type="button">Receive package</button>
       <button id="discard-draft" class="text-button" type="button" hidden>Discard draft</button>
     </div>
-    <details class="inventory-location"><summary>Find an item</summary>
-      <label>Search characters and businesses<input id="party-item-search" type="search"></label>
-      <div id="party-item-results"></div>
-    </details>
+    <input id="party-item-search" type="search" placeholder="Search character" aria-label="Search character">
+    <div id="party-item-results"></div>
     <p id="notice" role="status"></p>
     <div id="characters"></div>
   </main>
@@ -65,6 +63,11 @@
     <form method="dialog"><button type="submit">Close</button></form>
   </dialog>
   <dialog id="character-sheet" aria-labelledby="sheet-title"></dialog>
+  <dialog id="select-picker" class="action-dialog" aria-labelledby="select-picker-title">
+    <h2 id="select-picker-title">Choose an option</h2>
+    <form method="dialog"><button autofocus>Cancel</button></form>
+    <div id="select-picker-options"></div>
+  </dialog>
   <script type="module" src="/app.js"></script>
 </body>
 </html>
