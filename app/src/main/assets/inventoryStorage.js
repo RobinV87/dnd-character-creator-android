@@ -2,6 +2,7 @@ const person = '';
 const bagDefaults = {
   'backpack': { capacity: 30, weight: 5 },
   'pouch': { capacity: 6, weight: 1 },
+  'quiver': { capacity: null, weight: 1 },
   'sack': { capacity: 30, weight: 0.5 },
   "burglar's pack": { capacity: 30 },
   "diplomat's pack": { capacity: 30 },
@@ -100,181 +101,300 @@ function weightText(total, capacity) {
   return `${format(total.weight)}${capacity == null ? '' : ' / ' + format(capacity)} lb${total.unknown ? ' + unweighed items' : ''}`;
 }
 
-function moveItem(inventory, index, destination) {
-  const view = inventoryView(inventory);
-  const item = view.items[index];
-  const target = view.byId.get(destination);
-  if (destination && !target) throw Error('That storage location no longer exists.');
-  if (view.locationOf(item) === destination) return;
-  if (target?.kind === 'bag') {
-    if (item.bagId) throw Error('Move bags to your person or off-person storage.');
-    const total = weightOf([...view.rows.get(destination), { item }]);
-    if (target.capacity != null && total.weight - target.capacity > 1e-8) {
-      throw Error(`${target.name} would exceed its ${format(target.capacity)} lb capacity.`);
-    }
-  }
-  item.locationId = destination;
-  item.placement = '';
-  item.equipped = false;
+const quantityOf = item => item.quantity ?? 1;
+const personLabel = 'On your person';
+const inventorySnapshot = inventory => JSON.stringify({
+  items: inventory.items ?? [], storage: inventory.storage ?? []
+});
+
+function locationName(view, id) {
+  const location = view.byId.get(id);
+  if (!location) return personLabel;
+  const bag = location.kind === 'bag' && view.items.find(item => item.bagId === id);
+  const parent = bag && view.byId.get(view.locationOf(bag));
+  return parent ? `${parent.name} › ${location.name}` : location.name;
 }
 
-export function showInventory(body, record, change, openCatalog, expandedLocations) {
-  const { inventory, character } = record;
+export function inventoryDestinations(inventory) {
   const view = inventoryView(inventory);
-  const stats = character.sheet?.stats ?? character.stats;
-  const strength = Number(stats?.STR);
-  const size = character.sheet?.size ?? character.size ?? 'Medium';
-  const sizeMultiplier = { Tiny: 0.5, Large: 2, Huge: 4, Gargantuan: 8 }[size] ?? 1;
-  const capacity = strength > 0 ? strength * 15 * sizeMultiplier : null;
-  const carried = carriedWeight(view);
-  const coinLine = Object.entries(inventory.currency ?? {})
-    .map(([coin, amount]) => `${escape(amount)} ${escape(coin)}`).join(' · ');
+  return [{ id: person, name: personLabel }, ...view.storage.map(location => ({
+    ...location, name: locationName(view, location.id)
+  }))];
+}
 
-  function itemMarkup(item, index, onPerson, inExternal) {
+function checkDestination(view, item, destination, quantity) {
+  const target = view.byId.get(destination);
+  if (destination !== person && !target) throw Error('That storage location no longer exists.');
+  if (target?.kind !== 'bag') return;
+  if (item.bagId || (bagPreset(item) && !item.bagAutoDisabled)) {
+    throw Error('Move bags to your person or off-person storage.');
+  }
+  const total = weightOf([...view.rows.get(destination), { item: { ...item, quantity } }]);
+  if (target.capacity != null && total.weight - target.capacity > 1e-8) {
+    throw Error(`${target.name} would exceed its ${format(target.capacity)} lb capacity.`);
+  }
+}
+
+export function addInventoryItem(inventory, item, destination = person) {
+  const quantity = quantityOf(item);
+  if (!Number.isSafeInteger(quantity) || quantity < 1) throw Error('Enter a valid quantity.');
+  checkDestination(inventoryView(inventory), item, destination, quantity);
+  (inventory.items ??= []).push({ ...item, locationId: destination });
+}
+
+function moveItem(inventory, index, destination, quantity) {
+  const view = inventoryView(inventory);
+  const item = view.items[index];
+  if (!item || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > quantityOf(item)) {
+    throw Error('Enter a quantity within the number available.');
+  }
+  if (view.locationOf(item) === destination) throw Error('Choose a different location.');
+  checkDestination(view, item, destination, quantity);
+  const moved = { ...item, quantity, locationId: destination, placement: '', equipped: false };
+  if (quantity === quantityOf(item)) view.items[index] = moved;
+  else {
+    item.quantity -= quantity;
+    view.items.push(moved);
+  }
+  registerKnownBags(inventory);
+}
+
+export function showInventory(body, record, change, openCatalog, state) {
+  const { inventory, character } = record;
+  const { expanded } = state;
+  const view = inventoryView(inventory);
+  const strength = Number((character.sheet?.stats ?? character.stats)?.STR);
+  const size = character.sheet?.size ?? character.size ?? 'Medium';
+  const multiplier = { Tiny: 0.5, Large: 2, Huge: 4, Gargantuan: 8 }[size] ?? 1;
+  const capacity = strength > 0 ? strength * 15 * multiplier : null;
+  const carried = carriedWeight(view);
+  const locations = inventoryDestinations(inventory);
+  const coins = Object.entries(inventory.currency ?? {}).map(([coin, amount]) =>
+    `${escape(amount)} ${escape(coin)}`).join(' · ');
+  const nameAndCount = item => `${item.name}${quantityOf(item) > 1 ? ' × ' + quantityOf(item) : ''}`;
+  const metadata = item => [
+    item.equipped ? 'Equipped' : '', item.placement, item.category,
+    knownWeight(item.weight) ? `${format(Number(item.weight) * quantityOf(item))} lb` : 'Weight unknown'
+  ].filter(Boolean).join(' · ');
+
+  function reveal(id) {
+    expanded.add(id);
+    const bag = view.items.find(item => item.bagId === id);
+    if (bag) expanded.add(view.locationOf(bag));
+  }
+
+  function itemRow(item, index, searchResult = false) {
+    const bag = view.byId.get(item.bagId);
+    const contents = bag && view.rows.get(bag.id);
+    const place = searchResult ? locationName(view, view.locationOf(item)) + ' · ' : '';
+    return `<article class="inventory-item">
+      <button type="button" class="inventory-item-open" data-open-item="${index}">
+        <strong>${escape(nameAndCount(item))}</strong>
+        <span class="muted">${escape(place + metadata(item))}</span>
+      </button>
+      ${bag && !searchResult ? `<details class="inventory-bag-contents" data-location="${escape(bag.id)}"${expanded.has(bag.id) ? ' open' : ''}>
+        <summary>Contents · ${contents.length} · ${escape(weightText(weightOf(contents), bag.capacity))}</summary>
+        <button type="button" data-add-at="${escape(bag.id)}">Add to ${escape(bag.name)}</button>
+        ${contents.map(({item, index}) => itemRow(item, index)).join('') || '<p class="muted">Empty.</p>'}
+      </details>` : ''}
+    </article>`;
+  }
+
+  function group(rows, empty = '') {
+    return rows.map(({item, index}) => itemRow(item, index)).join('') || empty;
+  }
+
+  function showItem(index, moving = false) {
+    const item = view.items[index];
     const location = view.locationOf(item);
-    const options = view.storage.filter(target => !item.bagId || target.kind !== 'bag');
     const bag = view.byId.get(item.bagId);
     const preset = bagPreset(item);
-    return `<article class="inventory-item">
-      <strong>${escape(item.name)} × ${escape(item.quantity ?? 1)}</strong>
-      <p class="muted">${[onPerson ? item.placement : '', onPerson && item.equipped ? 'Equipped' : '',
-        inExternal ? '' : knownWeight(item.weight) ? `${format(Number(item.weight))} lb each` : 'Weight unknown'].filter(Boolean).map(escape).join(' · ')}</p>
-      <details><summary>Manage ${escape(item.name)}</summary>
-        ${item.description ? `<p class="sheet-note">${escape(item.description)}</p>` : ''}
-        ${options.length || !onPerson ? `<form data-move="${index}">
-          <label>Move to<select name="destination">${option(person, 'On your person', location)}
-            ${options.map(target => option(target.id, target.name, location)).join('')}</select></label>
-          <button>Move item</button></form>` : ''}
-        ${onPerson ? `<form data-place="${index}"><label>Body placement<select name="placement">
-          ${placements.map((placement, i) => option(i ? placement : '', placement, item.placement ?? '')).join('')}
-          </select></label><button>Set placement</button></form>
-          <button type="button" data-equip="${index}">${item.equipped ? 'Unequip' : 'Equip'}</button>` : ''}
-        ${!bag && view.byId.get(location)?.kind !== 'bag' ? `<details><summary>Use as a bag</summary><form data-bag="${index}">
-          <label>Capacity in lb (optional)<input type="number" name="capacity" inputmode="decimal" min="0" step="any" value="${escape(preset?.capacity ?? '')}"></label>
-          <button>Register bag</button></form></details>` : ''}
-        ${bag ? `<button type="button" data-empty-bag="${index}">Remove bag setup</button>` : ''}
-        <button type="button" data-remove-item="${index}">Remove item</button>
-      </details>
-      ${bag ? bagContents(bag, inExternal) : ''}</article>`;
+    const onPerson = location === person;
+    const destinations = locations.filter(target => target.id !== location &&
+      (target.kind !== 'bag' || (!item.bagId && (!preset || item.bagAutoDisabled))));
+    const canUse = item.category === 'consumable' && !bag;
+    const onCharacter = onPerson || (view.byId.get(location)?.kind === 'bag' &&
+      view.items.some(entry => entry.bagId === location && view.locationOf(entry) === person));
+    body.innerHTML = `<div class="inventory-detail">
+      <button type="button" id="inventory-back">← Back to inventory</button>
+      <h3>${escape(nameAndCount(item))}</h3>
+      <p class="muted">${escape(locationName(view, location))} · ${escape(metadata(item))}</p>
+      ${item.description ? `<p class="sheet-note">${escape(item.description)}</p>` : ''}
+      <div class="sheet-actions">
+        ${canUse && onCharacter ? '<button type="button" id="inventory-use">Use one</button>' : ''}
+        ${onPerson ? `<button type="button" id="inventory-equip">${item.equipped ? 'Unequip' : 'Equip'}</button>` : ''}
+        ${destinations.length && !moving ? '<button type="button" id="inventory-move">Move</button>' : ''}
+      </div>
+      ${moving ? `<form id="inventory-transfer">
+        <label>Move to<select name="destination">${destinations.map(target => option(target.id, target.name)).join('')}</select></label>
+        ${quantityOf(item) > 1 ? `<label>Quantity<input name="quantity" type="number" min="1" max="${quantityOf(item)}" value="${quantityOf(item)}" required inputmode="numeric"></label>` : ''}
+        <button>Move item</button></form>` : ''}
+      ${onPerson ? `<form id="inventory-place">
+        <label>Body placement<select name="placement">${placements.map((placement, i) =>
+          option(i ? placement : '', placement, item.placement ?? '')).join('')}</select></label>
+        <button>Set placement</button></form>` : ''}
+      ${!bag && view.byId.get(location)?.kind !== 'bag' ? `<form id="inventory-bag"><label>Bag capacity in lb (optional)
+        <input name="capacity" type="number" min="0" step="any" value="${escape(preset?.capacity ?? '')}"></label>
+        <button>Use as a bag</button></form>` : ''}
+      ${bag ? '<button type="button" id="inventory-unregister">Remove bag setup</button>' : ''}
+      <button type="button" id="inventory-remove">Remove item</button>
+    </div>`;
+    body.scrollTop = 0;
+    bindClick('#inventory-back', () => {
+      showList();
+      body.scrollTop = 0;
+      body.querySelector('#inventory-query').focus({ preventScroll: true });
+    });
+    bindClick('#inventory-move', () => {
+      showItem(index, true);
+      body.querySelector('#inventory-transfer select').focus();
+    });
+    bindClick('#inventory-use', () => change(row => {
+      const items = row.inventory.items;
+      if (quantityOf(items[index]) === 1) items.splice(index, 1);
+      else items[index].quantity--;
+    }));
+    bindClick('#inventory-equip', () => change(row => {
+      const current = row.inventory.items[index];
+      current.equipped = !current.equipped;
+    }));
+    bindForm('#inventory-transfer', data => {
+      const oldUndo = state.undo;
+      const destination = data.get('destination');
+      const quantity = Number(data.get('quantity') ?? 1);
+      if (!change(row => {
+        const before = inventorySnapshot(row.inventory);
+        moveItem(row.inventory, index, destination, quantity);
+        state.undo = { before, after: inventorySnapshot(row.inventory), label: `Moved ${quantity} × ${item.name}` };
+        reveal(destination);
+      }, true)) state.undo = oldUndo;
+    });
+    bindForm('#inventory-place', data => change(row => {
+      row.inventory.items[index].placement = data.get('placement');
+    }));
+    bindForm('#inventory-bag', data => change(row => {
+      const capacity = data.get('capacity');
+      reveal(registerBag(row.inventory, row.inventory.items[index], capacity === '' ? null : Number(capacity), preset));
+    }));
+    const clearBag = inv => {
+      if (!bag) return;
+      if (inv.items.some(entry => entry.locationId === bag.id)) throw Error('Empty the bag first.');
+      inv.storage = inv.storage.filter(entry => entry.id !== bag.id);
+    };
+    bindClick('#inventory-unregister', () => change(row => {
+      clearBag(row.inventory);
+      const current = row.inventory.items[index];
+      delete current.bagId;
+      current.bagAutoDisabled = true;
+    }));
+    bindClick('#inventory-remove', () => {
+      if (!confirm(`Remove ${item.name}?`)) return;
+      change(row => {
+        clearBag(row.inventory);
+        row.inventory.items.splice(index, 1);
+      });
+    });
   }
 
-  function bagContents(bag, inExternal) {
-    const rows = view.rows.get(bag.id);
-    return `<details class="inventory-bag-contents" data-location="${escape(bag.id)}"${expandedLocations.has(bag.id) ? ' open' : ''}>
-      <summary>Contents · ${rows.length} ${rows.length === 1 ? 'entry' : 'entries'} · ${escape(weightText(weightOf(rows), bag.capacity))}</summary>
-      ${rows.map(({ item, index }) => itemMarkup(item, index, false, inExternal)).join('') || '<p class="muted">Empty.</p>'}
-    </details>`;
+  function showList() {
+    const local = view.rows.get(person);
+    const external = view.storage.filter(location => location.kind !== 'bag');
+    const undo = state.undo && state.undo.after === inventorySnapshot(inventory) ? state.undo : null;
+    body.innerHTML = `<div class="inventory-toolbar">
+      <div class="inventory-weight">
+        <div><strong>Carried weight</strong><span>${escape(weightText(carried, capacity))}</span></div>
+        ${capacity ? `<progress aria-label="Carried weight" value="${Math.min(carried.weight, capacity)}" max="${capacity}"></progress>` : ''}
+        ${capacity && carried.weight > capacity ? '<p class="inventory-warning">Over carrying capacity.</p>' : ''}
+      </div>
+      <div class="inventory-search"><label>Search your pack<input id="inventory-query" type="search" autocomplete="off" value="${escape(state.query)}"></label>
+        <button type="button" id="sheet-browse" class="inventory-add">+ Add item</button></div>
+      ${undo ? `<div class="inventory-undo" role="status"><span>${escape(undo.label)}</span><button type="button" id="inventory-undo">Undo</button></div>` : ''}
+      ${coins ? `<p class="muted inventory-coins">${coins}</p>` : ''}
+    </div>
+    <div id="inventory-groups"></div>`;
+    bindClick('#sheet-browse', () => openCatalog(person));
+    bindClick('#inventory-undo', () => {
+      if (change(row => {
+        if (inventorySnapshot(row.inventory) !== undo.after) throw Error('Inventory changed after the move.');
+        Object.assign(row.inventory, JSON.parse(undo.before));
+      })) state.undo = null;
+    });
+
+    function displayGroups() {
+      const root = body.querySelector('#inventory-groups');
+      const term = state.query.trim().toLowerCase();
+      if (term) {
+        const matches = view.items.flatMap((item, index) => {
+          const text = [item.name, item.category, locationName(view, view.locationOf(item))].join(' ').toLowerCase();
+          return text.includes(term) ? [itemRow(item, index, true)] : [];
+        });
+        root.innerHTML = `<h4>Search results</h4>${matches.join('') || '<p class="muted">No matching items.</p>'}`;
+      } else {
+        root.innerHTML = `<h3>On your person</h3>
+          ${local.some(({item}) => item.equipped) ? `<h4>Equipped</h4>${group(local.filter(({item}) => item.equipped))}` : ''}
+          ${local.some(({item}) => item.equipped) && local.some(({item}) => !item.equipped) ? '<h4>Carried</h4>' : ''}
+          ${group(local.filter(({item}) => !item.equipped), local.length ? '' : '<p class="muted">Nothing carried.</p>')}
+          <h3>Stored elsewhere</h3>
+          ${external.map(location => {
+            const rows = view.rows.get(location.id);
+            return `<details class="inventory-location" data-location="${escape(location.id)}"${expanded.has(location.id) ? ' open' : ''}>
+              <summary><strong>${escape(location.name)}</strong> · ${rows.length}</summary>
+              <button type="button" data-add-at="${escape(location.id)}">Add to ${escape(location.name)}</button>
+              ${group(rows, '<p class="muted">Empty.</p>')}
+              <button type="button" data-remove-storage="${escape(location.id)}">Remove storage</button>
+            </details>`;
+          }).join('')}
+          <details class="inventory-location"><summary>Add off-person storage</summary>
+            <form id="register-storage"><label>Storage name<input name="name" maxlength="80" placeholder="Safe house chest" required></label>
+            <label>Type<select name="kind"><option value="chest">Chest</option><option value="vehicle">Cart or vehicle</option><option value="cache">Other storage</option></select></label>
+            <button>Add storage</button></form></details>`;
+      }
+      for (const button of root.querySelectorAll('[data-open-item]')) {
+        button.onclick = () => showItem(Number(button.dataset.openItem));
+      }
+      for (const button of root.querySelectorAll('[data-add-at]')) {
+        button.onclick = () => openCatalog(button.dataset.addAt);
+      }
+      for (const details of root.querySelectorAll('[data-location]')) {
+        details.ontoggle = () => {
+          if (!details.isConnected) return;
+          if (details.open) expanded.add(details.dataset.location);
+          else expanded.delete(details.dataset.location);
+        };
+      }
+      for (const button of root.querySelectorAll('[data-remove-storage]')) button.onclick = () => change(row => {
+        const id = button.dataset.removeStorage;
+        if ((row.inventory.items ?? []).some(item => item.locationId === id)) throw Error('Move the contents out before removing storage.');
+        row.inventory.storage = row.inventory.storage.filter(entry => entry.id !== id);
+        expanded.delete(id);
+      });
+      bindForm('#register-storage', data => change(row => {
+        const name = data.get('name').trim();
+        if (!name) throw Error('Enter a storage name.');
+        const id = newStorageId();
+        (row.inventory.storage ??= []).push({ id, name, kind: data.get('kind') });
+        expanded.add(id);
+      }));
+    }
+    const input = body.querySelector('#inventory-query');
+    input.oninput = () => {
+      state.query = input.value;
+      displayGroups();
+    };
+    displayGroups();
   }
 
-  function locationMarkup(location) {
-    const id = location?.id ?? person;
-    const rows = view.rows.get(id);
-    const external = Boolean(location);
-    const description = external ? 'Off-person storage' : `Carried weight ${weightText(carried, capacity)}`;
-    return `<details class="inventory-location" data-location="${escape(id)}"${expandedLocations.has(id) ? ' open' : ''}>
-      <summary><strong>${escape(location?.name ?? 'On your person')}</strong> · ${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}
-      <span class="inventory-location-note muted">${escape(description)}</span></summary>
-      ${!location && capacity != null && carried.weight > capacity ? '<p class="inventory-warning">Over carrying capacity.</p>' : ''}
-      ${rows.map(({ item, index }) => itemMarkup(item, index, !location, external)).join('') || '<p class="muted">Empty.</p>'}
-      ${external ? `<button type="button" data-remove-storage="${escape(id)}">Remove storage</button>` : ''}
-    </details>`;
+  function bindClick(selector, handler) {
+    const button = body.querySelector(selector);
+    if (button) button.onclick = handler;
   }
-
-  body.innerHTML = `<h3>Equipment</h3><button type="button" id="sheet-browse">Browse items</button>
-    ${coinLine ? `<p class="muted">${coinLine}</p>` : ''}
-    ${locationMarkup(null)}${view.storage.filter(location => location.kind !== 'bag').map(locationMarkup).join('')}
-    <details class="inventory-location"><summary>Add off-person storage</summary>
-      <form id="register-storage"><label>Storage name<input name="name" maxlength="80" placeholder="Safe house chest" required></label>
-        <label>Type<select name="kind"><option value="chest">Chest</option><option value="vehicle">Cart or vehicle</option><option value="cache">Other storage</option></select></label>
-        <button>Add storage</button></form></details>
-    <details class="inventory-location"><summary>Add a custom item</summary>
-      <form id="sheet-item"><label>Item name<input name="name" maxlength="100" required></label>
-        <label>Quantity<input type="number" name="quantity" min="1" value="1" inputmode="numeric" required></label>
-        <label>Weight per item in lb (optional)<input type="number" name="weight" min="0" step="any" inputmode="decimal"></label>
-        <button>Add item</button></form></details>`;
-  body.querySelector('#sheet-browse').onclick = openCatalog;
-
-  for (const details of body.querySelectorAll('[data-location]')) {
-    details.ontoggle = () => {
-      if (!details.isConnected) return;
-      if (details.open) expandedLocations.add(details.dataset.location);
-      else expandedLocations.delete(details.dataset.location);
+  function bindForm(selector, handler) {
+    const form = body.querySelector(selector);
+    if (form) form.onsubmit = event => {
+      event.preventDefault();
+      handler(new FormData(form));
     };
   }
 
-  function forms(selector, handler) {
-    for (const form of body.querySelectorAll(selector)) {
-      form.onsubmit = event => {
-        event.preventDefault();
-        change(row => handler(row.inventory, new FormData(form), form.dataset));
-      };
-    }
-  }
-  forms('#register-storage', (inventory, data) => {
-    const name = data.get('name').trim();
-    if (!name) throw Error('Enter a storage name.');
-    const id = newStorageId();
-    (inventory.storage ??= []).push({ id, name, kind: data.get('kind') });
-    expandedLocations.add(id);
-  });
-  forms('#sheet-item', (inventory, data) => {
-    const name = data.get('name').trim();
-    const quantity = Number(data.get('quantity'));
-    if (!name || !Number.isSafeInteger(quantity) || quantity < 1) throw Error('Enter an item name and valid quantity.');
-    const weight = data.get('weight');
-    (inventory.items ??= []).push({ name, quantity, ...(weight ? { weight: Number(weight) } : {}) });
-    expandedLocations.add(person);
-  });
-  forms('[data-move]', (inventory, data, dataset) => {
-    const destination = data.get('destination');
-    moveItem(inventory, Number(dataset.move), destination);
-    expandedLocations.add(destination);
-    const bagItem = inventory.items.find(item => item.bagId === destination);
-    if (bagItem) expandedLocations.add(bagItem.locationId ?? person);
-  });
-  forms('[data-place]', (inventory, data, dataset) => {
-    inventory.items[Number(dataset.place)].placement = data.get('placement');
-  });
-  forms('[data-bag]', (inventory, data, dataset) => {
-    const item = inventory.items[Number(dataset.bag)];
-    const preset = bagPreset(item);
-    const capacity = data.get('capacity');
-    expandedLocations.add(registerBag(inventory, item, capacity === '' ? null : Number(capacity), preset));
-  });
-
-  function buttons(selector, handler) {
-    for (const button of body.querySelectorAll(selector)) {
-      button.onclick = () => handler(button.dataset);
-    }
-  }
-  buttons('[data-equip]', dataset => change(row => {
-    const item = row.inventory.items[Number(dataset.equip)];
-    item.equipped = !item.equipped;
-  }));
-  buttons('[data-empty-bag]', dataset => change(row => {
-    const inventory = row.inventory;
-    const item = inventory.items[Number(dataset.emptyBag)];
-    if (inventory.items.some(entry => entry.locationId === item.bagId)) throw Error('Empty the bag before removing its setup.');
-    inventory.storage = inventory.storage.filter(location => location.id !== item.bagId);
-    delete item.bagId;
-    item.bagAutoDisabled = true;
-  }));
-  buttons('[data-remove-item]', dataset => {
-    const index = Number(dataset.removeItem);
-    if (!confirm(`Remove ${view.items[index].name}?`)) return;
-    change(row => {
-      const inventory = row.inventory;
-      const item = inventory.items[index];
-      if (item.bagId && inventory.items.some(entry => entry.locationId === item.bagId)) throw Error('Empty the bag before removing it.');
-      if (item.bagId) inventory.storage = inventory.storage.filter(location => location.id !== item.bagId);
-      inventory.items.splice(index, 1);
-    });
-  });
-  buttons('[data-remove-storage]', dataset => change(row => {
-    const inventory = row.inventory;
-    const id = dataset.removeStorage;
-    if ((inventory.items ?? []).some(item => item.locationId === id)) throw Error('Move the contents out before removing storage.');
-    inventory.storage = inventory.storage.filter(location => location.id !== id);
-    expandedLocations.delete(id);
-  }));
+  showList();
 }

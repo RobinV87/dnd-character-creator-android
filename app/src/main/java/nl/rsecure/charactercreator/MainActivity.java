@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
       "(() => { const dialog = document.querySelector('dialog[open]');"
       + " if (!dialog) return false;"
       + " const close = dialog.querySelector('#cc-close');"
-      + " const previous = dialog.querySelector('#cc-back, #sheet-catalog-back');"
+      + " const previous = dialog.querySelector('#cc-back, #sheet-catalog-back, #inventory-back');"
       + " if (previous || close) (previous || close).click(); else dialog.close(); return true; })()",
       handled -> { if ("false".equals(handled)) super.onBackPressed(); });
  }

@@ -1,7 +1,7 @@
 import { rechargeCombatResources, showCombatResources } from './combatResources.js';
 import { showSidekicks } from './sidekicks.js';
 import { xpTrack } from './dndXp.js';
-import { showInventory } from './inventoryStorage.js';
+import { addInventoryItem, inventoryDestinations, showInventory } from './inventoryStorage.js';
 import { abilities, advanceCharacter, hitDice, levelChoices, proficiencyBonus, resolveClasses } from './sheetProgression.js';
 
 const signed = value => value >= 0 ? '+' + value : String(value);
@@ -48,7 +48,7 @@ function sheetData(record) {
 
 export function openCharacterSheet(dialog, read, update, rules) {
   let section = 'Overview';
-  const expandedLocations = new Set(['']);
+  const inventoryState = { expanded: new Set(), query: '', undo: null };
   const expandedSidekicks = new Set();
   const sections = ['Overview', 'Combat', 'Sidekicks', 'Inventory', 'Spellbook', 'Journal'];
   dialog.innerHTML = `
@@ -64,12 +64,12 @@ export function openCharacterSheet(dialog, read, update, rules) {
   const status = dialog.querySelector('[role=status]');
   title.textContent = read().character.name;
 
-  function change(mutator) {
+  function change(mutator, resetScroll = false) {
     try {
       update(mutator);
       status.textContent = '';
       title.textContent = read().character.name;
-      render();
+      render(resetScroll);
       return true;
     } catch (error) {
       status.textContent = error.message || 'Could not save the change.';
@@ -77,15 +77,25 @@ export function openCharacterSheet(dialog, read, update, rules) {
     }
   }
 
-  async function openCatalog(kind) {
+  async function openCatalog(kind, destination = '') {
     const isItem = kind === 'item';
+    const destinations = isItem ? inventoryDestinations(read().inventory) : [];
+    const destinationField = () => `<label>Add to<select name="destination">${destinations.map(target =>
+      `<option value="${escape(target.id)}"${target.id === destination ? ' selected' : ''}>${escape(target.name)}</option>`).join('')}</select></label>`;
     body.innerHTML = `
       <button type="button" id="sheet-catalog-back">Back to ${section.toLowerCase()}</button>
-      <h3>${isItem ? 'Item catalog' : 'Spell catalog'}</h3>
+      <h3>${isItem ? 'Add item' : 'Spell catalog'}</h3>
+      ${isItem ? `<details class="inventory-location"><summary>Custom item</summary>
+        <form id="catalog-custom"><label>Item name<input name="name" maxlength="100" required></label>
+        <label>Quantity<input name="quantity" type="number" min="1" value="1" required inputmode="numeric"></label>
+        <label>Weight per item in lb (optional)<input name="weight" type="number" min="0" step="any" inputmode="decimal"></label>
+        ${destinationField()}<button>Add custom item</button></form></details>` : ''}
       <form class="sheet-catalog-filters">
         <label>Search ${isItem ? 'items' : 'spells'}<input type="search" name="query" autocomplete="off"></label>
         <label>${isItem ? 'Category' : 'Spell level'}<select name="filter"><option value="">All</option></select></label>
-        ${isItem ? '<label>Quantity<input type="number" name="quantity" min="1" value="1" required inputmode="numeric"></label>' : ''}
+        ${isItem ? `<div class="inventory-catalog-target">
+          <label>Quantity<input type="number" name="quantity" min="1" value="1" required inputmode="numeric"></label>
+          ${destinationField()}</div>` : ''}
       </form>
       <p class="muted" id="catalog-count" role="status">Loading catalog…</p>
       <div id="catalog-results"></div>
@@ -98,7 +108,30 @@ export function openCharacterSheet(dialog, read, update, rules) {
       render(true);
       body.querySelector('#sheet-browse')?.focus({ preventScroll: true });
     };
-    const form = body.querySelector('form');
+    const form = body.querySelector('.sheet-catalog-filters');
+    const custom = body.querySelector('#catalog-custom');
+    function saveItem(item, target) {
+      update(row => addInventoryItem(row.inventory, item, target));
+      inventoryState.expanded.add(target);
+      const contents = read().inventory;
+      const bag = (contents.items ?? []).find(entry => entry.bagId === target);
+      if (bag?.locationId) inventoryState.expanded.add(bag.locationId);
+      status.textContent = `Added ${item.name}.`;
+    }
+    if (custom) custom.onsubmit = event => {
+      event.preventDefault();
+      const fields = new FormData(custom);
+      const name = fields.get('name').trim();
+      const weight = fields.get('weight');
+      try {
+        if (!name) throw Error('Enter an item name.');
+        saveItem({ name, quantity: Number(fields.get('quantity')),
+          ...(weight === '' ? {} : { weight: Number(weight) }) }, fields.get('destination'));
+        custom.elements.name.value = '';
+      } catch (error) {
+        status.textContent = error.message || 'Could not save the item.';
+      }
+    };
     form.onsubmit = event => event.preventDefault();
     const filter = form.elements.filter;
     const query = form.elements.query;
@@ -140,16 +173,13 @@ export function openCharacterSheet(dialog, read, update, rules) {
               markAdded();
               return;
             }
-            update(row => {
-              if (isItem) {
-                const amount = integer(quantity.value, 1);
-                (row.inventory.items ??= []).push({ ...entry, quantity: amount });
-              } else {
-                (row.inventory.spells ??= []).push({ ...entry });
-              }
-            });
-            if (!isItem) markAdded();
-            status.textContent = `Added ${entry.name}.`;
+            if (isItem) {
+              saveItem({ ...entry, quantity: Number(quantity.value) }, form.elements.destination.value);
+            } else {
+              update(row => { (row.inventory.spells ??= []).push({ ...entry }); });
+              markAdded();
+              status.textContent = `Added ${entry.name}.`;
+            }
           } catch (error) {
             status.textContent = error.message || 'Could not save the change.';
           }
@@ -443,7 +473,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
     } else if (section === 'Sidekicks') {
       showSidekicks(body, record.inventory.sidekicks ?? [], change, expandedSidekicks);
     } else if (section === 'Inventory') {
-      showInventory(body, record, change, () => openCatalog('item'), expandedLocations);
+      showInventory(body, record, change, destination => openCatalog('item', destination), inventoryState);
     } else if (section === 'Spellbook') {
       body.innerHTML = `<h3>Known spells</h3><button type="button" id="sheet-browse">Browse spells</button>${spells.map(spell => `<details>
         <summary>${escape(spell.name)} · ${Number(spell.level) === 0 ? 'Cantrip' : `Level ${escape(spell.level)}`}</summary>
