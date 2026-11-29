@@ -1,3 +1,4 @@
+import { standardWeapons, weaponChoice } from './startingWeapons.js';
 import { ruleDescription } from './ruleDescription.js';
 import { investigatorRitual, investigatorRitualLevel, warmageCantrips } from './classSpells.js';
 import { classSaves, cohortRules, effectiveSaves } from './classRules.js';
@@ -171,10 +172,11 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
   if (requestedLevel !== undefined && (!Number.isInteger(requestedLevel) || requestedLevel < 1 || requestedLevel > 20)) {
     throw Error('Choose a level from 1 to 20.');
   }
-  const [data, spellLibrary, featLibrary] = await Promise.all([
+  const [data, spellLibrary, featLibrary, itemLibrary] = await Promise.all([
     loadRules("characterCreatorData.json"),
     loadRules("spellLibrary.json"),
     loadRules("featLibrary.json"),
+    loadRules("itemLibrary.json"),
   ]);
   const residents = [viewer.name];
 
@@ -206,6 +208,7 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     classes: [newClassEntry()],
     backgroundIdx: null,
     equipmentPicks: {},
+    weaponPicks: {},
   };
   const resume = !randomMode && viewer.loadDraft?.();
   if (resume?.draft) {
@@ -370,14 +373,37 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     }
     return scores;
   }
-  function chosenEquipmentLines() {
+  function startingWeaponState() {
+    const weapons = standardWeapons(itemLibrary, primary()?.classData.weapons);
     const lines = [];
-    for (const b of equipmentBundles()) {
-      const optIdx = draft.equipmentPicks[b.key] ?? 0;
-      const option = b.bundle.options[optIdx] || b.bundle.options[0] || [];
-      lines.push(...option);
+    const choices = [];
+    for (const { key, bundle } of equipmentBundles()) {
+      const index = draft.equipmentPicks[key] ?? 0;
+      const option = bundle.options[index] ?? bundle.options[0] ?? [];
+      for (const [lineIndex, line] of option.entries()) {
+        const eligible = weaponChoice(line.name, weapons);
+        if (eligible?.length) {
+          const id = `${key}-${index}-${lineIndex}`;
+          const pick = eligible.find(weapon => weapon.name === draft.weaponPicks[id]) ??
+            eligible.find(weapon => weapon.trained) ?? eligible[0];
+          choices.push({ id, label: line.name, weapons: eligible, selected: pick.name });
+          lines.push({ ...pick, quantity: line.quantity });
+        } else {
+          const catalogWeapon = weapons.find(weapon => weapon.name.toLowerCase() === line.name.toLowerCase());
+          lines.push(catalogWeapon ? { ...catalogWeapon, ...line } : line);
+        }
+      }
     }
-    return lines;
+    const hasWeapon = lines.some(line => line.category === 'weapon');
+    const selected = (draft.weaponPicks.standard || (hasWeapon ? "" : undefined)) ?? (!hasWeapon
+      ? (weapons.find(weapon => weapon.trained) ?? weapons.find(weapon => weapon.name === 'Dagger'))?.name : '');
+    choices.push({ id: 'standard', label: 'Standard weapon', weapons, selected, optional: hasWeapon });
+    const weapon = weapons.find(weapon => weapon.name === selected);
+    if (weapon) lines.push(weapon);
+    return { lines, choices };
+  }
+  function chosenEquipmentLines() {
+    return startingWeaponState().lines;
   }
   function finalSkills() {
     const set = new Set([...(background()?.skillsFixed || []), ...(race()?.skillsFixed || [])]);
@@ -815,7 +841,15 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
                 .join("")}</div>`
             : `<div class="panel spacer"><p class="muted">From ${esc(b.source)}</p><p>${b.bundle.options[0].map((l) => `${esc(l.name)}${l.quantity > 1 ? " ×" + l.quantity : ""}`).join(", ")}</p></div>`,
         )
-        .join("");
+        .join("") + `<div class="panel spacer"><h3>Starting weapons</h3>
+          ${startingWeaponState().choices.map(choice => `<label>${esc(choice.label)}
+            <select name="weapon-${choice.id}">
+              ${choice.optional ? '<option value="">Keep current equipment</option>' : ''}
+              ${[...choice.weapons].sort((a, b) => Number(b.trained) - Number(a.trained) || a.name.localeCompare(b.name))
+                .map(weapon => `<option value="${esc(weapon.name)}"${weapon.name === choice.selected ? " selected" : ""}>
+                  ${esc(weapon.name)}${weapon.trained ? ' · Proficient' : ''}</option>`).join('')}
+            </select></label>`).join('')}
+        </div>`;
     }
     // review
     const scores = finalScores();
@@ -952,7 +986,15 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     } else if (name === "background") {
       dialog.querySelectorAll('[name="background"]').forEach((r) => (r.onchange = () => { draft.backgroundIdx = Number(r.value); render(); }));
     } else if (name === "equipment") {
-      dialog.querySelectorAll('[name^="equip-"]').forEach((r) => (r.onchange = () => (draft.equipmentPicks[r.name.slice(6)] = Number(r.value))));
+      dialog.querySelectorAll('[name^="equip-"]').forEach(radio => {
+        radio.onchange = () => {
+          draft.equipmentPicks[radio.name.slice(6)] = Number(radio.value);
+          render();
+        };
+      });
+      dialog.querySelectorAll('[name^="weapon-"]').forEach(select => {
+        select.onchange = () => { draft.weaponPicks[select.name.slice(7)] = select.value; };
+      });
     }
   }
 
@@ -1117,7 +1159,8 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
         spellSlots: characterSpellSlots(classEntries()),
         items: chosenEquipmentLines().map(line => ({
           name: line.name,
-          description: "",
+          description: line.description ?? "",
+          ...(line.category ? { category: line.category } : {}),
           quantity: line.quantity || 1,
           weight: line.weight || 0,
           value: line.value || 0,
