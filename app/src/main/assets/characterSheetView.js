@@ -1,3 +1,4 @@
+import { classFeatures, classSaveAdvantage, cohortRules, effectiveSaves, savingThrowOptions } from './classRules.js';
 import { bindHearts, heart } from './actionPins.js';
 import { showDowntime } from './downtime.js';
 import { armorBreakdown, attackBreakdown, openStatBreakdown, spellDcBreakdown, statValue } from './statBreakdowns.js';
@@ -312,6 +313,23 @@ export function openCharacterSheet(dialog, read, update, rules) {
     const { profile, hp, slots, spells, journal } = sheetData(record);
     subtitle.textContent = [profile.race, profile.class, profile.level && `Level ${profile.level}`].filter(Boolean).join(' · ');
     const classes = resolveClasses(record.character, rules);
+    const saves = effectiveSaves(profile.saveProficiencies, classes);
+    const specialSaves = savingThrowOptions(classes);
+    const saveFeatures = () => classes.flatMap(classFeatures).filter(feature =>
+      /saving throw/i.test(feature.description ?? '') &&
+      /advantage|reroll|no damage|proficiency|instinctive dodge/i.test(feature.description ?? ''));
+    function rollSave(ability, advantage = false, reason = '') {
+      const trained = saves.some(save => save === ability || save === ({
+        STR: 'STRENGTH', DEX: 'DEXTERITY', CON: 'CONSTITUTION',
+        INT: 'INTELLIGENCE', WIS: 'WISDOM', CHA: 'CHARISMA'
+      })[ability]);
+      const base = modifier(Number(profile.stats?.[ability]) || 10) + (trained ? proficiencyBonus(record.character.level) : 0);
+      const hasAdvantage = advantage || classSaveAdvantage(classes, ability);
+      const mode = hasAdvantage ? (rollMode === 'disadvantage' ? 'normal' : 'advantage') : rollMode;
+      const name = `${ability} save${reason ? ' · ' + reason : ''}`;
+      showRoll(combatRoll(record.inventory, name, 'save', base, mode, roll));
+    }
+
     const previousScroll = body.scrollTop;
     const previousNavScroll = nav.scrollLeft;
     nav.innerHTML = sections.map(name => `<button type="button" data-section="${name}"
@@ -342,12 +360,12 @@ export function openCharacterSheet(dialog, read, update, rules) {
       };
       const abilityNames = ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma'];
       const proficiencies = [
-        ...(profile.skillProficiencies ?? []).map(name => ({
+        ...[...new Set([...profile.skillProficiencies ?? [], ...cohortRules(classes[0]?.classData)?.skills ?? []])].map(name => ({
           name, kind: 'check',
           ability: Object.keys(skillsByAbility).find(key => skillsByAbility[key].some(skill =>
             skill.toLowerCase() === String(name).trim().toLowerCase()))
         })),
-        ...(profile.saveProficiencies ?? []).map(name => ({
+        ...saves.map(name => ({
           name: name + ' save', kind: 'save',
           ability: abilities.find((key, index) => [key, abilityNames[index].toUpperCase()].includes(String(name).trim().toUpperCase()))
         }))
@@ -397,6 +415,12 @@ export function openCharacterSheet(dialog, read, update, rules) {
           ? `<button type="button" data-roll-proficiency="${index}">Roll ${escape(name)}</button>`
           : `<span>${escape(name)}</span>`).join('') || '—'}</div>
         ${profile.highlights?.length ? `<h3>Features</h3><ul>${profile.highlights.map(text => `<li>${escape(text)}</li>`).join('')}</ul>` : ''}
+        ${classes.map(cls => {
+          const features = classFeatures(cls);
+          return features.length ? `<details><summary>${escape(cls.entry.name)} class features</summary>
+            ${features.map(feature => `<details><summary>Level ${feature.level} · ${escape(feature.name)}</summary>
+              <p class="sheet-note">${escape(feature.description)}</p></details>`).join('')}</details>` : '';
+        }).join('')}
         <h3>Experience</h3>
         <form id="sheet-xp"><label>Total XP<input name="xp" type="number" inputmode="numeric" min="0" required value="${xp.total}"></label>
           <button>Save XP</button></form>
@@ -413,8 +437,11 @@ export function openCharacterSheet(dialog, read, update, rules) {
       for (const button of body.querySelectorAll('[data-roll-proficiency]')) {
         button.onclick = () => {
           const {name, kind, ability} = proficiencies[Number(button.dataset.rollProficiency)];
-          const bonus = modifier(Number(profile.stats?.[ability]) || 10) + proficiency;
-          showRoll(combatRoll(record.inventory, name, kind, bonus, rollMode, roll));
+          if (kind === 'save') rollSave(ability);
+          else {
+            const bonus = modifier(Number(profile.stats?.[ability]) || 10) + proficiency;
+            showRoll(combatRoll(record.inventory, name, kind, bonus, rollMode, roll));
+          }
         };
       }
       for (const button of body.querySelectorAll('[data-remove-pin]')) {
@@ -475,6 +502,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
       bindAdvancement(classes);
     } else if (section === 'Combat') {
       const dice = hitDice(record, rules);
+      const saveReferences = saveFeatures();
       const bonus = proficiencyBonus(record.character.level);
       const initiative = modifier(Number(profile.stats?.DEX) || 10);
       const casters = classes.filter(({classData}) => classData.spellAbility);
@@ -517,7 +545,13 @@ export function openCharacterSheet(dialog, read, update, rules) {
         <label>Roll mode<select id="combat-roll-mode">${['normal', 'advantage', 'disadvantage'].map(mode =>
           `<option value="${mode}"${rollMode === mode ? ' selected' : ''}>${mode}</option>`).join('')}</select></label>
         <form id="combat-saving-throw"><label>Saving throw<select name="ability">${options(abilities)}</select></label>
+          ${specialSaves.length ? `<label>Class save feature<select name="special"><option value="">None</option>
+            ${specialSaves.map((option, index) => `<option value="${index}">${escape(option.label)}</option>`).join('')}</select></label>` : ''}
           <button>Roll save</button></form>
+        ${saveReferences.length
+          ? `<details><summary>Class features that affect saves</summary>
+            ${saveReferences.map(feature => `<details><summary>${escape(feature.name)}</summary><p class="sheet-note">${escape(feature.description)}</p></details>`).join('')}
+          </details>` : ''}
         <section id="combat-effects"></section>
         <section id="combat-resources"></section>
         <h3>Weapon attacks</h3>
@@ -570,10 +604,9 @@ export function openCharacterSheet(dialog, read, update, rules) {
         };
       }
       submit('#combat-saving-throw', data => {
-        const ability = data.get('ability');
-        const trained = (profile.saveProficiencies ?? []).some(save => String(save).toUpperCase() === ability);
-        const base = modifier(Number(profile.stats?.[ability]) || 10) + (trained ? bonus : 0);
-        showRoll(combatRoll(record.inventory, `${ability} save`, 'save', base, rollMode, roll));
+        const special = data.get('special');
+        const option = special ? specialSaves[Number(special)] : null;
+        rollSave(data.get('ability'), Boolean(option), option?.label);
       });
       showCombatResources(body.querySelector('#combat-resources'), record.inventory.combatResources ?? [],
         change, text => { status.textContent = text; }, roll);

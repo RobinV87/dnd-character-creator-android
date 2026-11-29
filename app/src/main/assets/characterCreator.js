@@ -1,3 +1,4 @@
+import { classSaves, cohortRules, effectiveSaves } from './classRules.js';
 import { spellDescription } from './spellPreview.js';
 // A guided character creator — Phase 2 added leveling (subclasses, ASI,
 // features to any level). Phase 3 adds spellcasting (slots, cantrips,
@@ -369,7 +370,7 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
   }
   function finalSkills() {
     const set = new Set([...(background()?.skillsFixed || []), ...(race()?.skillsFixed || [])]);
-    (primary()?.entry.skillPicks || []).forEach((s) => set.add(s));
+    for (const skill of [...primary()?.entry.skillPicks ?? [], ...cohortRules(primary()?.classData)?.skills ?? []]) set.add(skill);
     return [...set];
   }
   function chosenFeats() {
@@ -636,13 +637,17 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     return `<div class="panel spacer">${idx > 0 ? `<div class="row between">${btn("Remove this class", `remove-class-${idx}`, "danger")}</div>` : ""}<div class="grid two">${data.classes
       .map(
         (cl, i) =>
-          `<label class="panel" style="cursor:pointer;${takenElsewhere.has(i) ? "opacity:.4" : ""}"><input type="radio" name="class-${idx}" value="${i}" ${entry.classIdx === i ? "checked" : ""} ${takenElsewhere.has(i) ? "disabled" : ""}> <strong>${esc(cl.name)}</strong><p class="muted">Hit die ${esc(cl.hitDie)} · Saves ${cl.saves.map((s) => s.toUpperCase()).join("/")}</p></label>`,
+          `<label class="panel" style="cursor:pointer;${takenElsewhere.has(i) ? "opacity:.4" : ""}"><input type="radio" name="class-${idx}" value="${i}" ${entry.classIdx === i ? "checked" : ""} ${takenElsewhere.has(i) ? "disabled" : ""}> <strong>${esc(cl.name)}</strong><p class="muted">Hit die ${esc(cl.hitDie)} · ${classSaves(cl).length ? 'Save proficiencies ' + classSaves(cl).join('/') : 'No listed save proficiencies'}${cohortRules(cl) ? ' · Captain cohort' : ''}</p></label>`,
       )
       .join("")}</div>${
       ce
         ? `<label style="max-width:160px">${esc(ce.classData.name)} level<input name="classlevel-${idx}" type="number" min="1" max="20" value="${entry.level}"></label><div class="spacer">${
             idx === 0
-              ? `<h3>Skill proficiencies</h3><p class="muted">Choose ${ce.classData.skillChoice?.count || 0}.</p><div class="row">${(ce.classData.skillChoice?.options || [])
+              ? cohortRules(ce.classData)
+                ? `<h3>Captain cohort</h3><p>${esc(ce.classData.description)}</p>
+                  <p>Fixed skills: ${esc(cohortRules(ce.classData).skills.join(', ') || 'None listed')}</p>
+                  <p class="muted">Cohort features are listed by the Captain level that unlocks them.</p>`
+                : `<h3>Skill proficiencies</h3><p class="muted">Choose ${ce.classData.skillChoice?.count || 0}.</p><div class="row">${(ce.classData.skillChoice?.options || [])
                   .map(
                     (s) =>
                       `<label style="display:inline-flex;gap:6px;align-items:center;width:auto"><input type="checkbox" name="skill" value="${esc(s)}" ${entry.skillPicks.includes(s) ? "checked" : ""}> ${esc(s)}</label>`,
@@ -993,7 +998,7 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     const hpMax = computeHpMax(scores);
     const prof = 2 + Math.floor((totalLevel() - 1) / 4);
     const feats = chosenFeats();
-    const saves = [...new Set(entries.flatMap((ce) => ce.classData.saves))];
+    const saves = effectiveSaves(undefined, entries);
     const raceFeaturePicks = (r.choices || []).map((ch, ci) => ch.options[draft.raceFeatureChoicePicks[ci]]?.name).filter(Boolean);
     const cleanedHighlights = [
       ...finalSkills().map((s) => `${s} ${signed(mod(scores[SKILL_ABILITY[s]] || 10) + prof)}`),
