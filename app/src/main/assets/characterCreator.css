@@ -158,13 +158,6 @@
 #character-creator-dialog .cc-change-choice[hidden] { display: none !important; }
 
 #character-creator-dialog .cc-choice-description { white-space: pre-line; }
-#character-creator-dialog label.panel:has(input[type=radio]:not(:checked)) .cc-choice-description {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-}
-
 #character-creator-dialog h2, #character-creator-dialog h3 { font-family: var(--serif); }
 
 #character-creator-dialog .row:has(> label > input[name="scoremethod"]) {

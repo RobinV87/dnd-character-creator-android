@@ -729,7 +729,7 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
       return `<div class="grid two">${data.races
         .map(
           (r, i) =>
-            `<label class="panel" style="cursor:pointer"><input type="radio" name="race" value="${i}" ${draft.raceIdx === i ? "checked" : ""}> <strong>${esc(r.name)}</strong><p class="muted cc-choice-description">${esc(r.description)}</p><p class="muted">Speed ${r.speed} ft${r.darkvision ? " · Darkvision " + r.darkvision + " ft" : ""}${Object.keys(r.abilityFixed).length ? " · " + Object.entries(r.abilityFixed).map(([k, v]) => ABIL_LABEL[k] + " " + signed(v)).join(", ") : ""}${r.abilityChoicePoints ? ` · +1 to ${r.abilityChoicePoints} ability${r.abilityChoicePoints > 1 ? "ies" : ""} of choice` : ""}</p></label>`,
+            `<label class="panel" style="cursor:pointer"><input type="radio" name="race" value="${i}" ${draft.raceIdx === i ? "checked" : ""}> <strong>${esc(r.name)}</strong><p class="muted cc-choice-description">${esc(r.description)}</p><p class="muted">Speed ${r.speed} ft${r.darkvision ? " · Darkvision " + r.darkvision + " ft" : ""}${Object.keys(r.abilityFixed).length ? " · " + Object.entries(r.abilityFixed).map(([k, v]) => ABIL_LABEL[k] + " " + signed(v)).join(", ") : ""}${r.abilityChoicePoints ? ` · +1 to ${r.abilityChoicePoints} ${r.abilityChoicePoints === 1 ? "ability" : "abilities"} of choice` : ""}</p></label>`,
         )
         .join("")}</div>${
         race()?.abilityChoicePoints
@@ -1002,7 +1002,7 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
       ...entries.flatMap((ce) => scaleValueSummaries(ce)).map((s) => `${s.title} ${s.value}`),
       ...feats.map((f) => `Feat: ${f.name}`),
       ...raceFeaturePicks,
-    ].filter(Boolean).slice(0, 12);
+    ].filter(Boolean);
     const classLabel =
       entries.length === 1
         ? entries[0].subclassData
