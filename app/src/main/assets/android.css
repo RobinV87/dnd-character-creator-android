@@ -1,12 +1,18 @@
 :root {
   color-scheme: dark;
   font: 16px/1.5 Roboto, system-ui, sans-serif;
-  color: #edf1f7;
-  background: #111820;
-  --surface: #1a2530;
-  --line: #344452;
-  --muted: #a9bac9;
-  --accent: #eacc91;
+  color: #f5eee3;
+  background: #151412;
+  --background: #151412;
+  --surface: #24211e;
+  --surface-raised: #2d2823;
+  --line: #4f483e;
+  --muted: #c8bdb0;
+  --accent: #f29a51;
+  --ember: #e47b2b;
+  --ember-tint: #432817;
+  --serif: Georgia, 'Noto Serif', serif;
+  --panel: linear-gradient(145deg, #2b2722, #201e1b 70%);
 }
 
 * { box-sizing: border-box; }
@@ -26,7 +32,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   min-height: 60px;
   padding: 4px 16px;
   border-bottom: 1px solid var(--line);
-  background: #111820;
+  background: linear-gradient(#201d19, #151412);
   font-weight: 650;
 }
 
@@ -57,15 +63,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .card {
   margin-bottom: 12px;
-  padding: 16px;
+  padding: 12px;
   overflow-wrap: anywhere;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: inset 0 1px #ffffff0a, 0 4px 14px #0003;
 }
 
-.card h2 { margin: 0; font-size: 1.125rem; }
-.card p { margin: 4px 0 8px; color: var(--muted); }
+.card h2 { margin: 0; font: 700 1.23rem/1.2 var(--serif); }
+.card p { margin: 3px 0 0; color: var(--muted); font-size: .875rem; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .card pre { font-size: .875rem; }
 
@@ -78,7 +85,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--line);
-  background: #111820;
+  background: var(--background);
 }
 
 .home-actions .primary, .home-actions .secondary {
@@ -86,16 +93,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   min-height: 52px;
   padding: 6px 8px;
   border: 0;
-  border-radius: 26px;
-  background: var(--accent);
-  color: #241a0b;
+  border-radius: 12px;
+  background: linear-gradient(#ffa153, var(--ember));
+  color: #21150c;
   font-weight: 700;
 }
 
 .home-actions .secondary {
   border: 1px solid var(--line);
   color: var(--accent);
-  background: var(--surface);
+  background: var(--panel);
 }
 
 .home-actions span { margin-right: 6px; font-size: 1.25em; }
@@ -110,7 +117,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   margin: 0;
   padding: 0;
   border: 0;
-  background: #111820;
+  background: var(--background);
   color: inherit;
   overflow: hidden;
 }
@@ -143,7 +150,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   color: inherit;
 }
 #character-sheet nav button { flex: none; }
-#character-sheet nav button[aria-pressed=true] { background: var(--accent); color: #241a0b; }
+#character-sheet nav button[aria-pressed=true] { background: var(--ember-tint); color: var(--accent); }
 #character-sheet button:disabled { opacity: .5; }
 #sheet-close { min-width: 48px; font-size: 1.5rem; }
 .sheet-body { overflow: auto; padding: 8px 16px 24px; overflow-wrap: anywhere; }
@@ -151,8 +158,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .sheet-body .muted, #character-sheet header .muted { color: var(--muted); }
 .sheet-body progress { display: block; width: 100%; accent-color: var(--accent); }
 .sheet-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.sheet-stats > * { display: grid; justify-items: center; background: var(--surface); border-radius: 12px; padding: 8px; }
-.sheet-stats strong { font-size: 1.25rem; }
+.sheet-stats > * { display: grid; justify-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.sheet-stats strong { font: 700 1.5rem/1.2 var(--serif); }
 .sheet-stats small { color: var(--accent); }
 .sheet-body form { display: grid; gap: 8px; margin-block: 12px; }
 .sheet-body input, .sheet-body textarea {
@@ -247,7 +254,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #111820;
+  background: var(--background);
   color: var(--accent);
 }
 
@@ -268,7 +275,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #111820;
+  background: var(--background);
   color: inherit;
   font: inherit;
 }
@@ -277,4 +284,103 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+.app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 clamp(1rem, 5vw, 1.25rem)/1.15 var(--serif);
+}
+#updates { padding-inline: 4px; font-size: .8rem; }
+.app-sigil {
+  color: var(--accent);
+  font: 700 1.6rem/1 Georgia, serif;
+}
+.collection h1,
+.sheet-body h3,
+.action-dialog h2 { font-family: var(--serif); }
+
+.card-identity {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.character-crest {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 1px solid #826348;
+  border-radius: 10px;
+  color: #ffe2bc;
+  background: linear-gradient(145deg, #44281cc9, #201814a8),
+    url('/assets/campaign-hero.webp') 15% 45% / 260px;
+  font: 700 1.65rem/1 var(--serif);
+  text-shadow: 0 1px 4px #000;
+}
+.card:nth-child(2n) .character-crest { background-position: center, 75% 46%; }
+.card:focus-within { border-color: var(--accent); }
+.card > .card-actions { margin-top: 6px; }
+.card > .card-actions .text-button:first-child { font-weight: 700; }
+
+#character-sheet header { justify-content: flex-start; background: #1b1916; gap: 12px; }
+#character-sheet header h2 { font-family: var(--serif); }
+#character-sheet header .sheet-subtitle { font-size: .875rem; }
+#character-sheet #sheet-close { border: 0; background: transparent; padding: 0; }
+#character-sheet nav { gap: 4px; background: #1b1916; padding: 4px 8px 0; }
+#character-sheet nav button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
+  min-width: 50px;
+  padding: 4px 5px;
+  background: transparent;
+  font-size: .75rem;
+}
+#character-sheet nav button[aria-pressed=true] { border-bottom-color: var(--accent); }
+#character-sheet nav button::before {
+  content: var(--tab-mark) / "";
+  display: block;
+  font: 1.15rem/1.15 Georgia, serif;
+  font-variant-emoji: text;
+  margin-bottom: 3px;
+}
+[data-section="Overview"] { --tab-mark: "◇"; }
+[data-section="Combat"] { --tab-mark: "⚔︎"; }
+[data-section="Sidekicks"] { --tab-mark: "♧"; }
+[data-section="Inventory"] { --tab-mark: "▣"; }
+[data-section="Spellbook"] { --tab-mark: "✧"; }
+[data-section="Journal"] { --tab-mark: "≡"; }
+
+.sheet-body .sheet-hero {
+  height: clamp(108px, 24vh, 194px);
+  margin-block: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(0deg, #20130648, transparent 62%),
+    url('/assets/campaign-hero.webp') center 52% / cover;
+}
+.sheet-background:empty { display: none; }
+.sheet-body .inventory-location,
+.sheet-body .combat-resource,
+.sheet-body .sheet-catalog-entry {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.sheet-body .combat-resource, .sheet-body .sheet-catalog-entry {
+  margin-block: 8px;
+  padding: 10px 12px;
+}
+.sheet-body .inventory-item details { background: #15141240; }
+.sheet-body input, .sheet-body textarea, .sheet-body select { background: #1d1a17; }
+.action-dialog > button:first-of-type { border-color: var(--accent); background: var(--ember-tint); }
+
+.sheet-body .inventory-item {
+  margin-block: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #1d1b18;
 }

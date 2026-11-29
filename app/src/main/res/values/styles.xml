@@ -1,8 +1,8 @@
 <resources>
     <style name="CharacterCreatorTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#111820</item>
-        <item name="android:colorAccent">#EACC91</item>
-        <item name="android:statusBarColor">#111820</item>
-        <item name="android:navigationBarColor">#111820</item>
+        <item name="android:windowBackground">#151412</item>
+        <item name="android:colorAccent">#F29A51</item>
+        <item name="android:statusBarColor">#151412</item>
+        <item name="android:navigationBarColor">#151412</item>
     </style>
 </resources>

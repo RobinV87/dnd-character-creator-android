@@ -1,3 +1,4 @@
+import { validCombatResources } from './combatResources.js';
 import { validSidekicks } from './sidekicks.js';
 
 const format = 'character-creator';
@@ -40,6 +41,9 @@ export function readCharacterFile(text) {
       throw Error('This character file has invalid inventory data.');
     }
     inventory[key] = entries;
+  }
+  if (inventory.combatResources != null && !validCombatResources(inventory.combatResources)) {
+    throw Error('This character file has invalid combat resources.');
   }
   if (!validSidekicks(inventory.sidekicks)) throw Error('This character file has invalid sidekicks.');
   if (inventory.attacks != null && (!Array.isArray(inventory.attacks) || !inventory.attacks.every(attack =>

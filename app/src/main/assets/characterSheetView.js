@@ -1,3 +1,4 @@
+import { rechargeCombatResources, showCombatResources } from './combatResources.js';
 import { showSidekicks } from './sidekicks.js';
 import { xpTrack } from './dndXp.js';
 import { showInventory } from './inventoryStorage.js';
@@ -51,12 +52,13 @@ export function openCharacterSheet(dialog, read, update, rules) {
   const expandedSidekicks = new Set();
   const sections = ['Overview', 'Combat', 'Sidekicks', 'Inventory', 'Spellbook', 'Journal'];
   dialog.innerHTML = `
-    <header><div><p class="muted">Character sheet</p><h2 id="sheet-title"></h2></div>
-      <button type="button" id="sheet-close" aria-label="Close character sheet">×</button></header>
+    <header><button type="button" id="sheet-close" aria-label="Close character sheet">←</button>
+      <div><h2 id="sheet-title"></h2><p class="muted sheet-subtitle"></p></div></header>
     <nav aria-label="Sheet sections"></nav>
     <div class="sheet-body" tabindex="0"></div>
     <p class="sheet-status" role="status"></p>`;
   const title = dialog.querySelector('h2');
+  const subtitle = dialog.querySelector('.sheet-subtitle');
   const nav = dialog.querySelector('nav');
   const body = dialog.querySelector('.sheet-body');
   const status = dialog.querySelector('[role=status]');
@@ -68,8 +70,10 @@ export function openCharacterSheet(dialog, read, update, rules) {
       status.textContent = '';
       title.textContent = read().character.name;
       render();
+      return true;
     } catch (error) {
       status.textContent = error.message || 'Could not save the change.';
+      return false;
     }
   }
 
@@ -218,6 +222,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
   function render(resetScroll = false) {
     const record = read();
     const { profile, hp, slots, spells, journal } = sheetData(record);
+    subtitle.textContent = [profile.race, profile.class, profile.level && `Level ${profile.level}`].filter(Boolean).join(' · ');
     const classes = resolveClasses(record.character, rules);
     const previousScroll = body.scrollTop;
     const previousNavScroll = nav.scrollLeft;
@@ -240,16 +245,8 @@ export function openCharacterSheet(dialog, read, update, rules) {
       const xp = xpTrack(record.character.level, record.character.xp);
       const proficiency = 2 + Math.floor((xp.level - 1) / 4);
       body.innerHTML = `
-        <p class="muted">${[profile.race, profile.class, `Level ${xp.level}`, profile.background].filter(Boolean).map(escape).join(' · ')}</p>
-        <details><summary>Edit character</summary>
-          <form id="sheet-edit"><label>Name<input name="name" maxlength="120" required value="${escape(record.character.name)}"></label>
-          <label>Background<input name="background" maxlength="100" value="${escape(profile.background)}"></label>
-          <label>Speed (ft)<input name="speed" type="number" min="0" value="${escape(profile.speed)}"></label>
-          <label>Armor class (optional)<input name="ac" type="number" min="0" max="99" value="${escape(profile.ac)}"></label>
-          <label>Maximum HP<input name="hpMax" type="number" min="1" value="${hp.max || ''}"></label>
-          <div class="sheet-stats">${abilities.map(ability => `<label>${ability}<input name="${ability}" type="number" min="1" max="30" value="${escape(profile.stats?.[ability])}"></label>`).join('')}</div>
-          <button>Save changes</button></form>
-        </details>
+        <div class="sheet-hero" aria-hidden="true"></div>
+        <p class="muted sheet-background">${escape(profile.background ?? '')}</p>
         <h3>Ability scores</h3>
         <div class="sheet-stats">${abilities.map(ability => {
           const score = Number(profile.stats?.[ability]);
@@ -259,6 +256,15 @@ export function openCharacterSheet(dialog, read, update, rules) {
             : `<div>${ability}<strong>—</strong></div>`;
         }).join('')}</div>
         <p>Speed ${escape(profile.speed || '—')}${profile.speed ? ' ft' : ''} · Proficiency ${signed(proficiency)}</p>
+        <details class="sheet-edit"><summary>Edit character</summary>
+          <form id="sheet-edit"><label>Name<input name="name" maxlength="120" required value="${escape(record.character.name)}"></label>
+          <label>Background<input name="background" maxlength="100" value="${escape(profile.background)}"></label>
+          <label>Speed (ft)<input name="speed" type="number" min="0" value="${escape(profile.speed)}"></label>
+          <label>Armor class (optional)<input name="ac" type="number" min="0" max="99" value="${escape(profile.ac)}"></label>
+          <label>Maximum HP<input name="hpMax" type="number" min="1" value="${hp.max || ''}"></label>
+          <div class="sheet-stats">${abilities.map(ability => `<label>${ability}<input name="${ability}" type="number" min="1" max="30" value="${escape(profile.stats?.[ability])}"></label>`).join('')}</div>
+          <button>Save changes</button></form>
+        </details>
         <h3>Proficiencies</h3>
         <p>Skills: ${(profile.skillProficiencies ?? []).map(escape).join(', ') || '—'}</p>
         <p>Saves: ${(profile.saveProficiencies ?? []).map(escape).join(', ') || '—'}</p>
@@ -316,6 +322,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
           const attack = bonus + modifier(Number(profile.stats?.[ability]) || 10);
           return `<p>${escape(classData.name)} · Spell attack ${signed(attack)} · Save DC ${8 + attack}</p>`;
         }).join('')}
+        <section id="combat-resources"></section>
         <h3>Weapon attacks</h3>
         ${attacks.map((attack, index) => `<article><strong>${escape(attack.name)}</strong>
           <button type="button" data-attack="${index}">Roll attack</button>
@@ -348,6 +355,8 @@ export function openCharacterSheet(dialog, read, update, rules) {
           <button type="button" data-slot="${index}" data-delta="1" ${integer(slot.used) >= slot.max ? 'disabled' : ''}>Use</button>
           <button type="button" data-slot="${index}" data-delta="-1" ${!integer(slot.used) ? 'disabled' : ''}>Restore</button>
         </div>`).join('')}` : ''}`;
+      showCombatResources(body.querySelector('#combat-resources'), record.inventory.combatResources ?? [],
+        change, text => { status.textContent = text; }, roll);
       submit('#sheet-hp', (data, button) => change(row => {
         const health = sheetData(row).hp;
         const amount = integer(data.get('amount'));
@@ -404,6 +413,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
           healed = Math.min(health.max - health.current, healed);
           row.inventory.hp = { ...health, current: health.current + healed };
           for (const slot of row.inventory.spellSlots ?? []) if (slot.regainOnShortRest) slot.used = 0;
+          rechargeCombatResources(row.inventory, 'short');
           complete = true;
         });
         if (complete) status.textContent = `Short rest complete. Recovered ${healed} HP.`;
@@ -413,6 +423,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
         row.inventory.hp = { ...health, current: health.max, temp: 0 };
         for (const slot of row.inventory.spellSlots ?? []) slot.used = 0;
         row.inventory.hitDiceUsed = {};
+        rechargeCombatResources(row.inventory, 'long');
       });
       submit('#sheet-condition', data => change(row => {
         const condition = data.get('condition').trim();

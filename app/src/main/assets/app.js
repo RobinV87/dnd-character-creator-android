@@ -120,8 +120,22 @@ function render() {
   root.append(empty); return; }
  for (const [slug, data] of Object.entries(all)) {
   const card = document.createElement('section'); card.className='card';
-  const title=document.createElement('h2'); title.textContent=data.character.name; card.append(title);
-  const summary=document.createElement('p'); summary.textContent=[data.character.race, data.character.class, 'Level ' + data.character.level].filter(Boolean).join(' · '); card.append(summary);
+  const identity = document.createElement('div');
+  identity.className = 'card-identity';
+  const crest = document.createElement('span');
+  crest.className = 'character-crest';
+  crest.setAttribute('aria-hidden', 'true');
+  crest.textContent = Array.from(data.character.name.trim())[0]?.toUpperCase() ?? '◆';
+  const info = document.createElement('div');
+  const title = document.createElement('h2');
+  title.textContent = data.character.name;
+  const summary = document.createElement('p');
+  summary.textContent = [data.character.race, data.character.class].filter(Boolean).join(' · ');
+  const level = document.createElement('p');
+  level.textContent = 'Level ' + data.character.level;
+  info.append(title, summary, level);
+  identity.append(crest, info);
+  card.append(identity);
   const actions = document.createElement('div'); actions.className = 'card-actions'; card.append(actions);
   const view = document.createElement('button');
   view.className = 'text-button';

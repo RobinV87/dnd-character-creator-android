@@ -23,9 +23,9 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle state) { super.onCreate(state);
   WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
   FrameLayout content = new FrameLayout(this);
-  content.setBackgroundColor(0xff111820);
+  content.setBackgroundColor(0xff151412);
   web = new WebView(this);
-  web.setBackgroundColor(0xff111820);
+  web.setBackgroundColor(0xff151412);
   content.addView(web, new FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
   // Size the WebView's viewport inside system bars so fixed HTML controls
