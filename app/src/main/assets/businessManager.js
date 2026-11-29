@@ -1,4 +1,5 @@
-import { addInventoryItem, inventoryDestinations } from './inventoryStorage.js';
+import { adjustCoins, coinCountField, coinOptions, coinSummary, coinValues, readCoinAmount } from './currency.js';
+import { addInventoryCoins, addInventoryItem, inventoryDestinations } from './inventoryStorage.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -36,6 +37,11 @@ function validActivity(entry) {
       typeof entry.notes === 'string' && entry.notes.trim().length > 0 && entry.notes.length <= 1000 &&
       numbered(entry.income) && numbered(entry.expenses);
   }
+  if (['cash-in', 'cash-out'].includes(entry.kind)) {
+    return Object.hasOwn(coinValues, entry.coin) && numbered(entry.quantity, 1) &&
+      numbered(entry.amount, 1) && entry.amount === entry.quantity * coinValues[entry.coin] &&
+      typeof entry.location === 'string' && entry.location.trim().length > 0;
+  }
   if (['deposit', 'withdrawal'].includes(entry.kind)) {
     return title(entry.name) && numbered(entry.quantity, 1) &&
       typeof entry.location === 'string' && entry.location.trim().length > 0;
@@ -48,10 +54,38 @@ function activityText(entry) {
   if (entry.kind === 'downtime') {
     return `Downtime · ${entry.days} ${entry.days === 1 ? 'day' : 'days'} · +${coins(entry.income)} income · −${coins(entry.expenses)} expenses`;
   }
+  if (['cash-in', 'cash-out'].includes(entry.kind)) {
+    const direction = entry.kind === 'cash-in' ? `from ${entry.location} into shop cash` : `from shop cash to ${entry.location}`;
+    return `Moved ${entry.quantity} ${entry.coin} ${direction}`;
+  }
   const lot = `${entry.quantity} × ${entry.name}`;
   if (entry.kind === 'deposit') return `Moved ${lot} from ${entry.location} into stock`;
   if (entry.kind === 'withdrawal') return `Moved ${lot} from stock to ${entry.location}`;
   return entry.kind === 'sale' ? `Sold ${lot} · +${coins(entry.amount)}` : `Restocked ${lot} · −${coins(entry.amount)}`;
+}
+
+const profileFields = {
+  businessType: { label: 'Business type', max: 80 },
+  address: { label: 'Location', max: 120 },
+  description: { label: 'Business notes', max: 1000 }
+};
+
+function profileInputs(shop = {}) {
+  return Object.entries(profileFields).map(([key, { label, max }]) => {
+    const value = escape(shop[key]);
+    return key === 'description'
+      ? `<label>${label}<textarea name="${key}" maxlength="${max}" rows="3">${value}</textarea></label>`
+      : `<label>${label}<input name="${key}" maxlength="${max}" value="${value}"></label>`;
+  }).join('');
+}
+
+function saveProfile(shop, data) {
+  for (const [key, { max }] of Object.entries(profileFields)) {
+    const value = data.get(key).trim();
+    if (value.length > max) throw Error('One of the business profile fields is too long.');
+    if (value) shop[key] = value;
+    else delete shop[key];
+  }
 }
 
 export function validBusinesses(businesses, sidekicks = []) {
@@ -61,6 +95,8 @@ export function validBusinesses(businesses, sidekicks = []) {
   for (const shop of businesses) {
     if (!shop || typeof shop.id !== 'string' || !shop.id || ids.has(shop.id) || !title(shop.name) ||
         !numbered(shop.cash) || !Array.isArray(shop.stock) || !Array.isArray(shop.staff) || !Array.isArray(shop.history)) return false;
+    if (Object.entries(profileFields).some(([key, field]) =>
+      shop[key] !== undefined && (typeof shop[key] !== 'string' || shop[key].length > field.max))) return false;
     ids.add(shop.id);
     const stock = new Set();
     for (const entry of shop.stock) {
@@ -119,7 +155,7 @@ export function showBusinesses(root, inventory, change, state) {
   const current = businesses.find(shop => shop.id === state.shop);
   const newBusiness = `<details class="inventory-location"><summary>Add business</summary>
     <form id="business-add"><label>Business name<input name="name" maxlength="100" required></label>
-    ${gpInput('cash', 'Opening cash (gp)')}<button>Create business</button></form></details>`;
+    ${profileInputs()}${gpInput('cash', 'Opening cash (gp)')}<button>Create business</button></form></details>`;
 
   function renderList() {
     root.innerHTML = `<h3>Businesses</h3>${businesses.map(shop => `
@@ -137,6 +173,7 @@ export function showBusinesses(root, inventory, change, state) {
       if (!title(name)) throw Error('Enter a business name.');
       const cash = copper(data.get('cash'));
       const shop = { id: crypto.randomUUID(), name, cash, stock: [], staff: [], history: [] };
+      saveProfile(shop, data);
       (inv.businesses ??= []).push(shop);
       state.shop = shop.id;
     });
@@ -147,7 +184,23 @@ export function showBusinesses(root, inventory, change, state) {
     root.innerHTML = `
       <button type="button" id="sheet-business-back">← Back to businesses</button>
       <h3>${escape(shop.name)}</h3>
+      ${shop.businessType || shop.address ? `<p class="muted">${[shop.businessType, shop.address].filter(Boolean).map(escape).join(' · ')}</p>` : ''}
+      ${shop.description ? `<p class="sheet-note">${escape(shop.description)}</p>` : ''}
       <div class="inventory-weight"><div><strong>Shop cash</strong><span>${coins(shop.cash)}</span></div></div>
+      <details class="inventory-location"${state.cashOpen === shop.id ? ' open' : ''}><summary>Transfer coins</summary>
+        <form id="business-cash-transfer">
+          <label>Direction<select name="direction">
+            <option value="cash-in"${state.cashDirection === 'cash-in' ? ' selected' : ''}>Deposit into shop</option>
+            <option value="cash-out"${state.cashDirection === 'cash-out' ? ' selected' : ''}>Withdraw from shop</option>
+          </select></label>
+          <label>Character coin location<select name="coinLocation">${destinations.map(location =>
+            `<option value="${escape(location.id)}">${escape(location.name)} · ${coinSummary(inventory, location.id) || 'No coins'}</option>`).join('')}</select></label>
+          <label>Denomination<select name="coin">${coinOptions}</select></label>
+          ${coinCountField}
+          <p class="muted">Shop cash pools the value of deposits. Choose the denomination you want to withdraw.</p>
+          <button>Transfer coins</button>
+        </form>
+      </details>
       <details class="inventory-location"><summary>Log downtime</summary>
         <form id="business-downtime">
           <label>Days spent<input name="days" type="number" min="1" max="9999" value="1" required inputmode="numeric"></label>
@@ -208,7 +261,7 @@ export function showBusinesses(root, inventory, change, state) {
       </details>
       <details class="inventory-location"><summary>Business settings</summary>
         <form id="business-rename"><label>Business name<input name="name" maxlength="100" required value="${escape(shop.name)}"></label>
-          <button>Save name</button></form>
+          ${profileInputs(shop)}<button>Save profile</button></form>
         <button type="button" id="business-remove">Remove business</button></details>`;
     root.querySelector('#sheet-business-back').onclick = () => {
       state.shop = null;
@@ -220,6 +273,24 @@ export function showBusinesses(root, inventory, change, state) {
       if (!stored) throw Error('This business no longer exists.');
       action(stored, inv);
     };
+    bindForm('#business-cash-transfer', (inv, data) => edit(inv, stored => {
+      const kind = data.get('direction');
+      const { coin, quantity } = readCoinAmount(data);
+      const locationId = data.get('coinLocation');
+      const location = inventoryDestinations(inv).find(location => location.id === locationId);
+      if (!location || !['cash-in', 'cash-out'].includes(kind)) throw Error('Choose a valid transfer direction and coin location.');
+      const amount = coinValues[coin] * quantity;
+      const deposit = kind === 'cash-in';
+      const cash = stored.cash + (deposit ? amount : -amount);
+      if (!numbered(cash)) throw Error('The shop has insufficient cash or the balance is too large.');
+      if (deposit) adjustCoins(inv, locationId, coin, -quantity);
+      else addInventoryCoins(inv, locationId, coin, quantity);
+      stored.cash = cash;
+      stored.history.unshift({ kind, coin, quantity, amount, location: location.name, at: Date.now() });
+      state.cashOpen = stored.id;
+      state.cashDirection = kind;
+      state.history = stored.id;
+    }));
     bindForm('#business-downtime', (inv, data) => edit(inv, stored => {
       const days = Number(data.get('days'));
       const notes = data.get('notes').trim();
@@ -295,6 +366,7 @@ export function showBusinesses(root, inventory, change, state) {
     bindForm('#business-rename', (inv, data) => edit(inv, stored => {
       const name = data.get('name').trim();
       if (!title(name)) throw Error('Enter a business name.');
+      saveProfile(stored, data);
       stored.name = name;
     }));
     bindForm('#business-stock', (inv, data) => edit(inv, stored => {

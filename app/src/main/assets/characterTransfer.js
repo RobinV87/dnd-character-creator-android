@@ -1,3 +1,5 @@
+import { validTradeInventory } from './tradePackages.js';
+import { coinSummary, validCurrency } from './currency.js';
 import { validDowntime } from './downtime.js';
 import { validCombatPlay } from './combatPlay.js';
 import { validEquipmentLoadouts } from './equipmentLoadouts.js';
@@ -46,6 +48,7 @@ export function readCharacterFile(text) {
     }
     inventory[key] = entries;
   }
+  if (!validTradeInventory(inventory)) throw Error('This character file has invalid trade records.');
   if (!validDowntime(inventory.downtime)) throw Error('This character file has invalid downtime records.');
   if (!validCombatPlay(inventory) || !validEquipmentLoadouts(inventory)) {
     throw Error('This character file has invalid combat or equipment data.');
@@ -75,6 +78,7 @@ export function readCharacterFile(text) {
     }
     locations.set(location.id, location);
   }
+  if (!validCurrency(inventory, locations)) throw Error('This character file has invalid currency.');
   const bagIds = new Set();
   for (const item of inventory.items) {
     if (typeof item.name !== 'string' || !item.name.trim() ||
@@ -157,7 +161,10 @@ export function characterPdf(record) {
     features: (profile.highlights ?? []).map(String),
     conditions: (inventory.conditions ?? []).map(String),
     background: [profile.background, profile.size ? `Size: ${profile.size}` : '', `XP: ${character.xp ?? 0}`].filter(Boolean),
-    coins: Object.entries(inventory.currency ?? {}).map(([coin, value]) => `${value} ${coin}`),
+    coins: [coinSummary(inventory), ...(inventory.storage ?? []).map(location => {
+      const coins = coinSummary(inventory, location.id);
+      return coins && `${location.name}: ${coins}`;
+    })].filter(Boolean),
     inventory: items,
     spellGroups
   });

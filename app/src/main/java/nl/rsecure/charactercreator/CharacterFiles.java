@@ -107,15 +107,41 @@ public final class CharacterFiles {
 
     @JavascriptInterface
     public void shareCharacter(String filename, String data) {
-        export(filename, data, false);
+        export(filename, data, ".character.json");
     }
 
     @JavascriptInterface
     public void sharePdf(String filename, String text) {
-        export(filename, text, true);
+        export(filename, text, ".pdf");
     }
 
-    private void export(String filename, String data, boolean pdf) {
+    @JavascriptInterface
+    public void shareTradeFile(String filename, String data) {
+        export(filename, data, ".trade.json");
+    }
+
+    @JavascriptInterface
+    public void shareTradeText(String text) {
+        if (text.length() > 200_024) {
+            message("This trade is too large to share as a message. Share it as a file.");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            try {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("text/plain");
+                share.putExtra(Intent.EXTRA_TEXT, text);
+                activity.startActivity(Intent.createChooser(share, "Share trade package"));
+            } catch (RuntimeException error) {
+                message("Android couldn't share this message. Try sharing the file.");
+            }
+        });
+    }
+
+    private void export(String filename, String data, String extension) {
+        boolean pdf = ".pdf".equals(extension);
+        boolean trade = ".trade.json".equals(extension);
         new Thread(() -> {
             try {
                 byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
@@ -125,7 +151,7 @@ public final class CharacterFiles {
                 String safeName = filename.replaceAll("[^a-zA-Z0-9_-]", "");
                 if (safeName.length() > 60) safeName = safeName.substring(0, 60);
                 if (safeName.isEmpty()) safeName = "character";
-                File file = new File(directory, safeName + (pdf ? ".pdf" : ".character.json"));
+                File file = new File(directory, safeName + extension);
                 try (FileOutputStream output = new FileOutputStream(file)) {
                     if (pdf) CharacterSheetPdf.write(new JSONObject(data), output);
                     else output.write(bytes);
@@ -139,7 +165,7 @@ public final class CharacterFiles {
                         share.putExtra(Intent.EXTRA_STREAM, uri);
                         share.setClipData(ClipData.newRawUri(file.getName(), uri));
                         share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        activity.startActivity(Intent.createChooser(share, pdf ? "Share character PDF" : "Share character file"));
+                        activity.startActivity(Intent.createChooser(share, trade ? "Share trade package" : pdf ? "Share character PDF" : "Share character file"));
                     } catch (RuntimeException error) {
                         message("Android couldn't share the character file.");
                     }

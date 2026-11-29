@@ -1,3 +1,5 @@
+import { showTrades } from './tradePackages.js';
+import { adjustCoins, coinCountField, coinOptions, coinSummary, coinWeight, readCoinAmount } from './currency.js';
 import { showLoadouts } from './equipmentLoadouts.js';
 
 const person = '';
@@ -76,7 +78,7 @@ function inventoryView(inventory) {
   const locationOf = item => byId.has(item.locationId) ? item.locationId : person;
   const rows = new Map([[person, []], ...storage.map(location => [location.id, []])]);
   items.forEach((item, index) => rows.get(locationOf(item)).push({ item, index }));
-  return { items, storage, byId, locationOf, rows };
+  return { inventory, items, storage, byId, locationOf, rows };
 }
 
 function weightOf(rows) {
@@ -87,13 +89,19 @@ function weightOf(rows) {
   }, { weight: 0, unknown: 0 });
 }
 
+function locationWeight(view, location) {
+  const total = weightOf(view.rows.get(location));
+  total.weight += coinWeight(view.inventory, location);
+  return total;
+}
+
 function carriedWeight(view) {
   const carried = view.rows.get(person);
-  const total = weightOf(carried);
+  const total = locationWeight(view, person);
   for (const { item } of carried) {
     const bag = view.byId.get(item.bagId);
     if (!bag || bag.fixedWeight) continue;
-    const contents = weightOf(view.rows.get(bag.id));
+    const contents = locationWeight(view, bag.id);
     total.weight += contents.weight;
     total.unknown += contents.unknown;
   }
@@ -107,7 +115,8 @@ function weightText(total, capacity) {
 const quantityOf = item => item.quantity ?? 1;
 const personLabel = 'On your person';
 const inventorySnapshot = inventory => JSON.stringify({
-  items: inventory.items ?? [], storage: inventory.storage ?? []
+  items: inventory.items ?? [], storage: inventory.storage ?? [],
+  currency: inventory.currency ?? {}, storedCurrency: inventory.storedCurrency ?? {}
 });
 
 function locationName(view, id) {
@@ -133,9 +142,15 @@ function checkDestination(view, item, destination, quantity) {
     throw Error('Move bags to your person or off-person storage.');
   }
   const total = weightOf([...view.rows.get(destination), { item: { ...item, quantity } }]);
-  if (target.capacity != null && total.weight - target.capacity > 1e-8) {
+  if (target.capacity != null && total.weight + coinWeight(view.inventory, destination) - target.capacity > 1e-8) {
     throw Error(`${target.name} would exceed its ${format(target.capacity)} lb capacity.`);
   }
+}
+
+export function addInventoryCoins(inventory, location, coin, quantity) {
+  const view = inventoryView(inventory);
+  checkDestination(view, { weight: 1 / 50 }, location, quantity);
+  adjustCoins(inventory, location, coin, quantity);
 }
 
 export function addInventoryItem(inventory, item, destination = person) {
@@ -173,8 +188,11 @@ export function showInventory(body, record, change, openCatalog, state) {
   const capacity = strength > 0 ? strength * 15 * multiplier : null;
   const carried = carriedWeight(view);
   const locations = inventoryDestinations(inventory);
-  const coins = Object.entries(inventory.currency ?? {}).map(([coin, amount]) =>
-    `${escape(amount)} ${escape(coin)}`).join(' · ');
+  const locationOptions = locations.map(location => option(location.id, location.name, state.coinFrom ?? person)).join('');
+  const coinLine = id => {
+    const coins = coinSummary(inventory, id);
+    return coins ? `<p class="muted inventory-coins">${coins} · ${format(coinWeight(inventory, id))} lb of coins</p>` : '';
+  };
   const nameAndCount = item => `${item.name}${quantityOf(item) > 1 ? ' × ' + quantityOf(item) : ''}`;
   const metadata = item => [
     item.equipped ? 'Equipped' : '', item.placement, item.category,
@@ -197,9 +215,11 @@ export function showInventory(body, record, change, openCatalog, state) {
         <span class="muted">${escape(place + metadata(item))}</span>
       </button>
       ${bag && !searchResult ? `<details class="inventory-bag-contents" data-location="${escape(bag.id)}"${expanded.has(bag.id) ? ' open' : ''}>
-        <summary>Contents · ${contents.length} · ${escape(weightText(weightOf(contents), bag.capacity))}</summary>
+        <summary>Contents · ${contents.length} · ${escape(weightText(locationWeight(view, bag.id), bag.capacity))}</summary>
         <button type="button" data-add-at="${escape(bag.id)}">Add to ${escape(bag.name)}</button>
-        ${contents.map(({item, index}) => itemRow(item, index)).join('') || '<p class="muted">Empty.</p>'}
+        <button type="button" data-coins-at="${escape(bag.id)}">Manage coins</button>
+        ${coinLine(bag.id)}
+        ${contents.map(({item, index}) => itemRow(item, index)).join('') || (coinSummary(inventory, bag.id) ? '' : '<p class="muted">Empty.</p>')}
       </details>` : ''}
     </article>`;
   }
@@ -287,7 +307,7 @@ export function showInventory(body, record, change, openCatalog, state) {
     }));
     const clearBag = inv => {
       if (!bag) return;
-      if (inv.items.some(entry => entry.locationId === bag.id)) throw Error('Empty the bag first.');
+      if (coinWeight(inv, bag.id) || inv.items.some(entry => entry.locationId === bag.id)) throw Error('Empty the bag first.');
       inv.storage = inv.storage.filter(entry => entry.id !== bag.id);
     };
     bindClick('#inventory-unregister', () => change(row => {
@@ -318,9 +338,38 @@ export function showInventory(body, record, change, openCatalog, state) {
       <div class="inventory-search"><label>Search your pack<input id="inventory-query" type="search" autocomplete="off" value="${escape(state.query)}"></label>
         <button type="button" id="sheet-browse" class="inventory-add">+ Add item</button></div>
       ${undo ? `<div class="inventory-undo" role="status"><span>${escape(undo.label)}</span><button type="button" id="inventory-undo">Undo</button></div>` : ''}
-      ${coins ? `<p class="muted inventory-coins">${coins}</p>` : ''}
+      <details class="inventory-location"${state.coinsOpen ? ' open' : ''} id="inventory-coins"><summary>Coins${coinSummary(inventory) ? ` · ${coinSummary(inventory)} on your person` : ''}</summary>
+        ${locations.filter(location => coinWeight(inventory, location.id)).map(location =>
+          `<div><strong>${escape(location.name)}</strong>${coinLine(location.id)}</div>`).join('') || '<p class="muted">No coins recorded.</p>'}
+        <form id="inventory-coin-form">
+          <label>Action<select name="action"><option value="add">Add coins</option><option value="move">Move coins</option><option value="remove">Remove coins</option></select></label>
+          <label id="coin-location-label">Location<select name="location">${locationOptions}</select></label>
+          <label id="coin-destination" hidden>To<select name="destination">${locationOptions}</select></label>
+          <label>Denomination<select name="coin">${coinOptions}</select></label>
+          ${coinCountField}<button>Save coins</button>
+        </form>
+      </details>
     </div>
-    <div id="inventory-loadouts"></div><div id="inventory-groups"></div>`;
+    <div id="inventory-trades"></div><div id="inventory-loadouts"></div><div id="inventory-groups"></div>`;
+    const coinPanel = body.querySelector('#inventory-coins');
+    coinPanel.ontoggle = () => { if (coinPanel.isConnected) state.coinsOpen = coinPanel.open; };
+    const coinForm = body.querySelector('#inventory-coin-form');
+    coinForm.elements.action.onchange = () => {
+      coinForm.querySelector('#coin-destination').hidden = coinForm.elements.action.value !== 'move';
+    };
+    bindForm('#inventory-coin-form', data => change(({ inventory }) => {
+      const { coin, quantity } = readCoinAmount(data);
+      const action = data.get('action');
+      const location = data.get('location');
+      const destination = data.get('destination');
+      if (action === 'move' && location === destination) throw Error('Choose a different destination.');
+      if (action !== 'add') adjustCoins(inventory, location, coin, -quantity);
+      if (action !== 'remove') addInventoryCoins(inventory, action === 'move' ? destination : location, coin, quantity);
+      state.coinsOpen = true;
+      state.coinFrom = action === 'move' ? destination : location;
+      reveal(state.coinFrom);
+    }));
+    showTrades(body.querySelector('#inventory-trades'), inventory, change);
     showLoadouts(body.querySelector('#inventory-loadouts'), inventory, change, state);
     bindClick('#sheet-browse', () => openCatalog(person));
     bindClick('#inventory-undo', () => {
@@ -350,7 +399,8 @@ export function showInventory(body, record, change, openCatalog, state) {
             return `<details class="inventory-location" data-location="${escape(location.id)}"${expanded.has(location.id) ? ' open' : ''}>
               <summary><strong>${escape(location.name)}</strong> · ${rows.length}</summary>
               <button type="button" data-add-at="${escape(location.id)}">Add to ${escape(location.name)}</button>
-              ${group(rows, '<p class="muted">Empty.</p>')}
+              ${coinLine(location.id)}
+              ${group(rows, coinSummary(inventory, location.id) ? '' : '<p class="muted">Empty.</p>')}
               <button type="button" data-remove-storage="${escape(location.id)}">Remove storage</button>
             </details>`;
           }).join('')}
@@ -365,6 +415,13 @@ export function showInventory(body, record, change, openCatalog, state) {
       for (const button of root.querySelectorAll('[data-add-at]')) {
         button.onclick = () => openCatalog(button.dataset.addAt);
       }
+      for (const button of root.querySelectorAll('[data-coins-at]')) {
+        button.onclick = () => {
+          coinPanel.open = true;
+          coinForm.elements.location.value = button.dataset.coinsAt;
+          coinForm.elements.location.focus();
+        };
+      }
       for (const details of root.querySelectorAll('[data-location]')) {
         details.ontoggle = () => {
           if (!details.isConnected) return;
@@ -374,7 +431,7 @@ export function showInventory(body, record, change, openCatalog, state) {
       }
       for (const button of root.querySelectorAll('[data-remove-storage]')) button.onclick = () => change(row => {
         const id = button.dataset.removeStorage;
-        if ((row.inventory.items ?? []).some(item => item.locationId === id)) throw Error('Move the contents out before removing storage.');
+        if (coinWeight(row.inventory, id) || (row.inventory.items ?? []).some(item => item.locationId === id)) throw Error('Move the contents out before removing storage.');
         row.inventory.storage = row.inventory.storage.filter(entry => entry.id !== id);
         expanded.delete(id);
       });

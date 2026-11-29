@@ -1,3 +1,4 @@
+import { readTradePackage, receiveTrade, tradeSummary } from './tradePackages.js';
 import { backupFile, readBackupFile, characterFile, characterPdf, readCharacterFile, saveImportedCharacter } from './characterTransfer.js';
 import { registerKnownBags } from './inventoryStorage.js';
 import { openCharacterSheet } from './characterSheetView.js';
@@ -49,9 +50,73 @@ function openShare(slug) {
  dialog.showModal();
 }
 
+const tradeDialog = document.querySelector('#trade-receive');
+const tradeContent = document.querySelector('#trade-receive-content');
+const tradeStatus = document.querySelector('#trade-receive-status');
+
+function previewTrade(pkg) {
+ tradeStatus.textContent = '';
+ tradeContent.innerHTML = '<p id="trade-sender"></p><ul></ul><form><label>Receive on<select name="character" required></select></label><button>Claim package</button></form>';
+ tradeContent.querySelector('#trade-sender').textContent = `From ${pkg.sender}`;
+ const list = tradeContent.querySelector('ul');
+ for (const line of tradeSummary(pkg)) {
+  const item = document.createElement('li');
+  item.textContent = line;
+  list.append(item);
+ }
+ const form = tradeContent.querySelector('form');
+ const picker = form.elements.character;
+ for (const [slug, row] of Object.entries(read())) {
+  if (!row.inventory.sentTrades?.some(trade => trade.id === pkg.id)) picker.add(new Option(row.character.name, slug));
+ }
+ if (!picker.length) {
+  form.querySelector('button').disabled = true;
+  tradeStatus.textContent = 'Create or choose a different character to receive this package.';
+ }
+ form.onsubmit = event => {
+  event.preventDefault();
+  try {
+   const characters = read();
+   const target = receiveTrade(characters, picker.value, pkg);
+   registerKnownBags(target.inventory);
+   write(characters);
+   tradeDialog.close();
+   render();
+   document.querySelector('#notice').textContent = `${target.character.name} received the trade package.`;
+  } catch (error) {
+   tradeStatus.textContent = error.message;
+  }
+ };
+ if (!tradeDialog.open) tradeDialog.showModal();
+}
+
+document.querySelector('#receive-trade').onclick = () => {
+ tradeStatus.textContent = '';
+ tradeContent.innerHTML = `<form><label>Trade message<textarea name="message" rows="5" maxlength="200024" required></textarea></label>
+  <button>Preview package</button></form><button type="button" data-pick-trade>Choose package file</button>`;
+ tradeContent.querySelector('[data-pick-trade]').onclick = () => window.AndroidCharacterFiles.pickCharacter();
+ const form = tradeContent.querySelector('form');
+ form.onsubmit = event => {
+  event.preventDefault();
+  try {
+   const pkg = readTradePackage(form.elements.message.value);
+   if (!pkg) throw Error('Paste the full Character Creator trade message.');
+   previewTrade(pkg);
+  } catch (error) {
+   tradeStatus.textContent = error.message;
+  }
+ };
+ tradeDialog.showModal();
+};
+
 window.importCharacterFile = text => {
  const notice = document.querySelector('#notice');
  try {
+  const pkg = readTradePackage(text);
+  if (pkg) {
+   previewTrade(pkg);
+   return;
+  }
   const backup = readBackupFile(text);
   const current = read();
   if (backup) {
@@ -73,7 +138,8 @@ window.importCharacterFile = text => {
   render();
   notice.textContent = `${name} imported.`;
  } catch (error) {
-  notice.textContent = error.message || 'Could not import the character.';
+  const status = tradeDialog.open ? tradeStatus : notice;
+  status.textContent = error.message || 'Could not import the file.';
  }
 };
 
