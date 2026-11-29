@@ -72,6 +72,12 @@ export function openCharacterSheet(dialog, read, update, rules) {
     <div class="sheet-body" tabindex="0"></div>
     <p class="sheet-status" role="status"></p>
     <dialog class="action-dialog" id="stat-breakdown" aria-labelledby="stat-breakdown-title"></dialog>
+    <dialog class="action-dialog" id="ability-roll" aria-labelledby="ability-roll-title">
+      <h2 id="ability-roll-title"></h2>
+      <button type="button" data-ability-check>Ability check</button>
+      <button type="button" data-ability-save>Saving throw</button>
+      <form method="dialog"><button>Cancel</button></form>
+    </dialog>
     <dialog class="action-dialog" id="after-roll" aria-labelledby="after-roll-title"></dialog>`;
   const title = dialog.querySelector('h2');
   const subtitle = dialog.querySelector('.sheet-subtitle');
@@ -396,7 +402,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
         <div class="sheet-stats">${abilities.map(ability => {
           const score = Number(profile.stats?.[ability]);
           return Number.isFinite(score) ? `<div class="ability-action"><button type="button" data-roll="${ability}"
-            data-modifier="${modifier(score)}" aria-label="Roll ${ability}">${ability}
+            data-modifier="${modifier(score)}" aria-label="Roll ${ability}" aria-haspopup="dialog">${ability}
             <strong>${score}</strong><small>${signed(modifier(score))}</small></button>${heart(ability + ' check', 'check', ability, ability, pins)}</div>`
             : `<div>${ability}<strong>—</strong></div>`;
         }).join('')}</div>
@@ -430,10 +436,22 @@ export function openCharacterSheet(dialog, read, update, rules) {
           <form id="sheet-advance"><label>Class<select name="classIndex">${classes.map(({entry}, index) =>
             `<option value="${index}">${escape(entry.name)} → ${Number(entry.level) + 1}</option>`).join('')}</select></label>
           <div id="advance-choices"></div><button>Apply level-up</button></form></details>` : ''}`;
-      body.querySelectorAll('[data-roll]').forEach(button => {
-        button.onclick = () => showRoll(combatRoll(record.inventory, button.dataset.roll, 'check',
-          Number(button.dataset.modifier), rollMode, roll));
-      });
+      const abilityMenu = dialog.querySelector('#ability-roll');
+      for (const button of body.querySelectorAll('[data-roll]')) {
+        button.onclick = () => {
+          const { roll: ability, modifier: bonus } = button.dataset;
+          abilityMenu.querySelector('h2').textContent = ability + ' roll';
+          abilityMenu.querySelector('[data-ability-check]').onclick = () => {
+            abilityMenu.close();
+            showRoll(combatRoll(record.inventory, ability, 'check', Number(bonus), rollMode, roll));
+          };
+          abilityMenu.querySelector('[data-ability-save]').onclick = () => {
+            abilityMenu.close();
+            rollSave(ability);
+          };
+          abilityMenu.showModal();
+        };
+      }
       bindHearts(body, change);
       for (const button of body.querySelectorAll('[data-roll-proficiency]')) {
         button.onclick = () => {
