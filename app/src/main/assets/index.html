@@ -43,6 +43,7 @@
   <dialog id="character-transfer" class="action-dialog" aria-labelledby="character-transfer-title">
     <h2 id="character-transfer-title">Import / export character</h2>
     <button id="import-character" type="button">Import character</button>
+    <button id="import-beyond" type="button">Import from D&amp;D Beyond</button>
     <button id="export-character" type="button">Export character</button>
     <button id="backup-characters" type="button">Back up all characters</button>
     <form method="dialog"><button type="submit">Close</button></form>
@@ -63,6 +64,16 @@
     <form method="dialog"><button type="submit">Close</button></form>
   </dialog>
   <dialog id="character-sheet" aria-labelledby="sheet-title"></dialog>
+  <dialog id="beyond-import" class="action-dialog" aria-labelledby="beyond-import-title">
+    <h2 id="beyond-import-title">Import from D&amp;D Beyond</h2>
+    <form id="beyond-link-form">
+      <label>Public character link or ID<input name="link" required autocomplete="off" autocapitalize="off"></label>
+      <button type="submit">Import character</button>
+    </form>
+    <button id="beyond-file" type="button">Choose character JSON</button>
+    <p id="beyond-status" role="status"></p>
+    <form method="dialog"><button>Cancel</button></form>
+  </dialog>
   <dialog id="select-picker" class="action-dialog" aria-labelledby="select-picker-title">
     <h2 id="select-picker-title">Choose an option</h2>
     <form method="dialog"><button autofocus>Cancel</button></form>

@@ -1,3 +1,4 @@
+import { beyondCharacterId, importBeyondCharacter } from './beyondImport.js';
 import './selectPicker.js';
 import { readTradePackage, receiveTrade, tradeSummary } from './tradePackages.js';
 import { backupFile, readBackupFile, characterFile, characterPdf, readCharacterFile, saveImportedCharacter } from './characterTransfer.js';
@@ -159,11 +160,16 @@ window.importCharacterFile = text => {
  }
 };
 
-window.importCharacterFileFromAndroid = () => {
+function readAndroidImport() {
  const chunks = [];
  let chunk;
  while ((chunk = window.AndroidCharacterFiles.takeImportChunk())) chunks.push(chunk);
- window.importCharacterFile(chunks.join(''));
+ return chunks.join('');
+}
+window.importCharacterFileFromAndroid = () => {
+ const payload = readAndroidImport();
+ if (beyondDialog.open) void saveBeyond(payload);
+ else window.importCharacterFile(payload);
 };
 
 document.querySelector('#character-transfer-menu').onclick = () => transferDialog.showModal();
@@ -171,6 +177,66 @@ document.querySelector('#import-character').onclick = () => {
  transferDialog.close();
  window.AndroidCharacterFiles.pickCharacter();
 };
+const beyondDialog = document.querySelector('#beyond-import');
+const beyondForm = document.querySelector('#beyond-link-form');
+const beyondStatus = document.querySelector('#beyond-status');
+const beyondSubmit = beyondForm.querySelector('button');
+const beyondFile = document.querySelector('#beyond-file');
+
+function setBeyondBusy(busy) {
+ beyondSubmit.disabled = busy;
+ beyondFile.disabled = busy;
+}
+
+async function saveBeyond(payload) {
+ setBeyondBusy(true);
+ try {
+  const record = importBeyondCharacter(JSON.parse(payload.replace(/^\uFEFF/, '')), await loadSheetRules());
+  if (!beyondDialog.open) return;
+  const current = read();
+  const name = saveImportedCharacter(current, record);
+  registerKnownBags(record.inventory);
+  write(current);
+  beyondDialog.close();
+  document.querySelector('#party-item-search').value = '';
+  render();
+  document.querySelector('#notice').textContent = `${name} imported from D&D Beyond.`;
+ } catch (error) {
+  beyondStatus.textContent = error instanceof SyntaxError ? 'Choose a D&D Beyond character JSON file.' : error.message;
+ } finally {
+  setBeyondBusy(false);
+ }
+}
+
+window.receiveBeyondCharacter = () => {
+ const payload = readAndroidImport();
+ if (beyondDialog.open) void saveBeyond(payload);
+ else setBeyondBusy(false);
+};
+window.showBeyondImportError = () => {
+ beyondStatus.textContent = 'D&D Beyond could not load this sheet. Check the link, set the sheet to Public, or choose its character JSON.';
+ setBeyondBusy(false);
+};
+
+document.querySelector('#import-beyond').onclick = () => {
+ transferDialog.close();
+ beyondStatus.textContent = '';
+ beyondDialog.showModal();
+};
+beyondFile.onclick = () => window.AndroidCharacterFiles.pickCharacter();
+beyondForm.onsubmit = event => {
+ event.preventDefault();
+ try {
+  const id = beyondCharacterId(beyondForm.elements.link.value);
+  setBeyondBusy(true);
+  beyondStatus.textContent = 'Loading character…';
+  window.AndroidCharacterFiles.fetchBeyondCharacter(id);
+ } catch (error) {
+  beyondStatus.textContent = error.message;
+  setBeyondBusy(false);
+ }
+};
+
 document.querySelector('#export-character').onclick = openShare;
 document.querySelector('#backup-characters').onclick = () => {
  const characters = read();

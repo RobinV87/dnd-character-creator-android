@@ -35,8 +35,26 @@ function openPicker(select) {
 
 document.addEventListener('pointerdown', event => {
   const select = event.target.closest('select');
-  if (event.button === 0 && select && openPicker(select)) event.preventDefault();
+  if (event.pointerType !== "touch" && event.button === 0 && select && openPicker(select)) event.preventDefault();
 }, true);
+
+let touchStart;
+document.addEventListener('touchstart', event => {
+  const select = event.target.closest('select');
+  const touch = event.touches[0];
+  touchStart = select && event.touches.length === 1 ? { select, x: touch.clientX, y: touch.clientY } : null;
+}, { capture: true, passive: true });
+
+document.addEventListener('touchend', event => {
+  const start = touchStart;
+  touchStart = null;
+  const touch = event.changedTouches[0];
+  if (start && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) < 12 && openPicker(start.select)) {
+    event.preventDefault();
+  }
+}, { capture: true, passive: false });
+
+document.addEventListener('touchcancel', () => { touchStart = null; }, true);
 
 document.addEventListener('click', event => {
   const select = event.target.closest('select');
@@ -49,7 +67,10 @@ document.addEventListener('keydown', event => {
 }, true);
 
 picker.onclick = event => {
-  if (event.target === picker) picker.close();
+  if (event.target !== picker) return;
+  const bounds = picker.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom) picker.close();
 };
 picker.onclose = () => {
   if (activeSelect?.isConnected) activeSelect.focus({ preventScroll: true });

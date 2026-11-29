@@ -19,6 +19,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.UUID;
 
 public final class CharacterFiles {
@@ -28,6 +30,7 @@ public final class CharacterFiles {
     private final WebView web;
     private boolean pageReady;
     private String pendingImport;
+    private boolean pendingBeyond;
 
     CharacterFiles(Activity activity, WebView web) {
         this.activity = activity;
@@ -57,23 +60,57 @@ public final class CharacterFiles {
         new Thread(() -> {
             try (InputStream input = activity.getContentResolver().openInputStream(uri)) {
                 if (input == null) throw new IOException("Could not open the selected file.");
-                ByteArrayOutputStream output = new ByteArrayOutputStream();
-                byte[] buffer = new byte[8192];
-                int read;
-                while ((read = input.read(buffer)) != -1) {
-                    if (output.size() + read > MAX_BYTES) throw new IOException("Character file is larger than 8 MB.");
-                    output.write(buffer, 0, read);
-                }
-                String json = new String(output.toByteArray(), StandardCharsets.UTF_8);
-                activity.runOnUiThread(() -> {
-                    pendingImport = json;
-                    deliverImport();
-
-                });
+                queueImport(readCharacterText(input), false);
             } catch (IOException | RuntimeException error) {
                 message(error instanceof IOException ? error.getMessage() : "Could not read the selected file.");
             }
         }, "character-import").start();
+    }
+
+    @JavascriptInterface
+    public void fetchBeyondCharacter(String id) {
+        if (id == null || !id.matches("[0-9]{1,15}")) return;
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL("https://character-service.dndbeyond.com/character/v5/character/" + id);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(15000);
+                if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                    throw new IOException("Character unavailable");
+                }
+                try (InputStream input = connection.getInputStream()) {
+                    queueImport(readCharacterText(input), true);
+                }
+            } catch (IOException | RuntimeException error) {
+                activity.runOnUiThread(() -> {
+                    if (!activity.isDestroyed()) web.evaluateJavascript("window.showBeyondImportError()", null);
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }, "dnd-beyond-import").start();
+    }
+
+    private static String readCharacterText(InputStream input) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            if (output.size() + read > MAX_BYTES) throw new IOException("Character file is larger than 8 MB.");
+            output.write(buffer, 0, read);
+        }
+        return new String(output.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private void queueImport(String json, boolean beyond) {
+        activity.runOnUiThread(() -> {
+            pendingImport = json;
+            pendingBeyond = beyond;
+            deliverImport();
+        });
     }
 
     @JavascriptInterface
@@ -92,7 +129,7 @@ public final class CharacterFiles {
         delivery = pendingImport;
         deliveryOffset = 0;
         pendingImport = null;
-        web.evaluateJavascript("window.importCharacterFileFromAndroid()", null);
+        web.evaluateJavascript(pendingBeyond ? "window.receiveBeyondCharacter()" : "window.importCharacterFileFromAndroid()", null);
     }
 
     @JavascriptInterface
