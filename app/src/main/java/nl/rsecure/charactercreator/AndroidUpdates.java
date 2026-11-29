@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.provider.Settings;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
@@ -33,45 +34,95 @@ public final class AndroidUpdates {
     private static final int MAX_APK_BYTES = 32 * 1024 * 1024;
 
     private final Activity activity;
+    private final WebView web;
     private boolean busy;
+    private boolean checking;
+    private boolean showCheckResult;
     private File pendingInstall;
 
-    AndroidUpdates(Activity activity) {
+    AndroidUpdates(Activity activity, WebView web) {
         this.activity = activity;
+        this.web = web;
+    }
+
+    @JavascriptInterface
+    public void checkOnLaunch() {
+        activity.runOnUiThread(() -> check(false));
     }
 
     @JavascriptInterface
     public void open() {
-        activity.runOnUiThread(() -> {
-            if (busy || activity.isFinishing() || activity.isDestroyed()) return;
-            new AlertDialog.Builder(activity)
-                    .setTitle("Android updates")
-                    .setMessage("Check for a newer version of Character Creator.")
-                    .setPositiveButton("Check for updates", (dialog, which) -> check())
-                    .setNegativeButton("Close", null)
-                    .show();
-        });
+        activity.runOnUiThread(() -> check(true));
     }
 
-    private void check() {
-        run("Checking for updates…", () -> {
-            ByteArrayOutputStream metadata = new ByteArrayOutputStream();
-            fetch("update.json", metadata, 4096, null);
-            JSONObject update = new JSONObject(new String(metadata.toByteArray(), StandardCharsets.UTF_8));
-            int version = update.getInt("versionCode");
-            PackageInfo installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
-            if (version <= PackageInfoCompat.getLongVersionCode(installed)) {
-                return () -> message("You're using the latest version.");
+    private void check(boolean interactive) {
+        if (busy || activity.isFinishing() || activity.isDestroyed()) return;
+        if (interactive && !showCheckResult) {
+            showCheckResult = true;
+            Toast.makeText(activity, "Checking for updates…", Toast.LENGTH_SHORT).show();
+        }
+        if (checking) return;
+        checking = true;
+        new Thread(() -> {
+            String installedName = "Unknown";
+            Release release = null;
+            boolean failed = false;
+            try {
+                PackageInfo installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
+                installedName = installed.versionName;
+                ByteArrayOutputStream metadata = new ByteArrayOutputStream();
+                fetch("update.json", metadata, 4096, null);
+                JSONObject update = new JSONObject(new String(metadata.toByteArray(), StandardCharsets.UTF_8));
+                int version = update.getInt("versionCode");
+                if (version > PackageInfoCompat.getLongVersionCode(installed)) {
+                    String checksum = update.getString("sha256");
+                    if (!checksum.matches("[a-f0-9]{64}")) throw new IOException("Invalid APK checksum");
+                    release = new Release(version, update.optString("versionName", String.valueOf(version)), checksum);
+                }
+            } catch (Exception error) {
+                failed = true;
+                Log.w("AndroidUpdates", "Update check failed", error);
             }
-            String checksum = update.getString("sha256");
-            if (!checksum.matches("[a-f0-9]{64}")) throw new IOException("Invalid APK checksum");
-            return () -> new AlertDialog.Builder(activity)
-                    .setTitle("Update available")
-                    .setMessage("Character Creator " + update.optString("versionName", String.valueOf(version)))
-                    .setPositiveButton("Download & install", (dialog, which) -> download(version, checksum))
+            String versionName = installedName;
+            Release available = release;
+            boolean checkFailed = failed;
+            activity.runOnUiThread(() -> finishCheck(versionName, available, checkFailed));
+        }, "character-creator-update-check").start();
+    }
+
+    private void finishCheck(String installed, Release available, boolean failed) {
+        checking = false;
+        boolean interactive = showCheckResult;
+        showCheckResult = false;
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (!failed) {
+            web.evaluateJavascript("window.setAndroidUpdateAvailable?.(" + (available != null) + ")", null);
+        }
+        if (!interactive) return;
+        String installedText = "Installed version: " + installed;
+        if (available == null) {
+            message(installedText + (failed
+                    ? "\nCouldn't check for updates. Try again when you're online."
+                    : "\nYou're using the latest version."));
+        } else {
+            new AlertDialog.Builder(activity).setTitle("Update available")
+                    .setMessage(installedText + "\nAvailable version: " + available.name)
+                    .setPositiveButton("Download & install", (dialog, which) -> download(available.code, available.checksum))
                     .setNegativeButton("Cancel", null)
                     .show();
-        });
+        }
+    }
+
+    private static final class Release {
+        final int code;
+        final String name;
+        final String checksum;
+
+        Release(int code, String name, String checksum) {
+            this.code = code;
+            this.name = name;
+            this.checksum = checksum;
+        }
     }
 
     private void download(int version, String checksum) {

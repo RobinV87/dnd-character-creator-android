@@ -331,6 +331,11 @@ if (window.AndroidUpdates) {
  const updates = document.querySelector('#updates');
  updates.hidden = false;
  updates.onclick = () => window.AndroidUpdates.open();
+ window.setAndroidUpdateAvailable = available => {
+  updates.classList.toggle('update-available', available);
+  updates.setAttribute('aria-label', available ? 'Android updates, update available' : 'Android updates');
+ };
+ window.AndroidUpdates.checkOnLaunch?.();
 }
 
 window.AndroidCharacterFiles?.ready?.();

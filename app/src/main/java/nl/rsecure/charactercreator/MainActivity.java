@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
   web.getSettings().setJavaScriptEnabled(true); web.getSettings().setDomStorageEnabled(true);
   web.getSettings().setAllowFileAccess(false);
   web.getSettings().setAllowContentAccess(false);
-  updates = new AndroidUpdates(this);
+  updates = new AndroidUpdates(this, web);
   web.addJavascriptInterface(updates, "AndroidUpdates");
   characterFiles = new CharacterFiles(this, web);
   web.addJavascriptInterface(characterFiles, "AndroidCharacterFiles");

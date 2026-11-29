@@ -480,3 +480,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .sheet-body .pin-heart { min-width: 44px; min-height: 44px; padding: 4px 10px; font-size: 1.2rem; }
 .sheet-body .ability-action { display: flex; align-items: center; justify-content: space-between; padding: 4px; }
 .ability-action > [data-roll] { flex: 1; min-width: 0; display: grid; justify-items: center; }
+
+#updates.update-available {
+  color: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+  text-shadow: 0 0 8px var(--accent);
+}

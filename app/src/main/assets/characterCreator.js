@@ -186,7 +186,7 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
   const draft = {
     name: "",
     player: viewer.isAdmin ? "" : viewer.name,
-    scoreMethod: "standard", // "standard" | "roll"
+    scoreMethod: "standard", // "standard" | "roll" | "manual"
     scores: {},
     scoreAssignedIdx: {}, // ability -> index into the active pool (standard array or rolledScores) — indices, not values, so two equal rolls don't collide
     rolledScores: [],
@@ -704,15 +704,20 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
         viewer.isAdmin
           ? `<label>Player<select name="player">${["", ...residents].map((r) => `<option value="${esc(r)}" ${draft.player === r ? "selected" : ""}>${r ? esc(r) : "— choose —"}</option>`).join("")}</select></label>`
           : ""
-      }<p class="muted spacer">Set each class's level on the Class step (add a second class there to multiclass).</p><div class="row spacer"><label style="width:auto"><input type="radio" name="scoremethod" value="standard" ${draft.scoreMethod === "standard" ? "checked" : ""}> Standard array</label><label style="width:auto"><input type="radio" name="scoremethod" value="roll" ${draft.scoreMethod === "roll" ? "checked" : ""}> Roll (4d6, drop lowest)</label></div>${
+      }<p class="muted spacer">Set each class's level on the Class step (add a second class there to multiclass).</p><div class="row spacer"><label style="width:auto"><input type="radio" name="scoremethod" value="standard" ${draft.scoreMethod === "standard" ? "checked" : ""}> Standard array</label><label style="width:auto"><input type="radio" name="scoremethod" value="roll" ${draft.scoreMethod === "roll" ? "checked" : ""}> Roll (4d6, drop lowest)</label><label style="width:auto"><input type="radio" name="scoremethod" value="manual" ${draft.scoreMethod === "manual" ? "checked" : ""}> Enter my own scores</label></div>${
         draft.scoreMethod === "roll"
           ? `<div class="row spacer" style="align-items:center">${btn(draft.rolledScores.length ? "Reroll all" : "Roll scores", "roll-scores", "gold")}${
               draft.rolledScores.length
                 ? `<p class="muted">${draft.rolledScores.map((v, i) => `${v} (${draft.rollDetails[i].slice(1).join("+")}, dropped ${draft.rollDetails[i][0]})`).join(" · ")}</p>`
                 : `<p class="muted">Roll six sets of 4d6, drop the lowest die each time, then assign the totals below.</p>`
             }</div>`
-          : `<p class="muted spacer">Assign each of these six scores to an ability once.</p>`
+          : draft.scoreMethod === "manual"
+            ? `<p class="muted spacer">Enter six base scores from 1 to 30. Repeated scores are allowed.</p>`
+            : `<p class="muted spacer">Assign each of these six scores to an ability once.</p>`
       }<div class="grid cc-abilities">${ABILS.map((a) => {
+        if (draft.scoreMethod === "manual") {
+          return `<label>${ABIL_LABEL[a]}<input name="score-${a}" type="number" min="1" max="30" step="1" inputmode="numeric" value="${esc(draft.scores[a] ?? "")}" required></label>`;
+        }
         const selected = draft.scoreAssignedIdx[a];
         const options = pool
           .map((v, i) => ({ v, i }))
@@ -815,15 +820,19 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
         rollAbilityScores();
         render();
       });
-      ABILS.forEach(
-        (a) =>
-          (dialog.querySelector(`[name="score-${a}"]`).onchange = (e) => {
-            const idx = e.target.value === "" ? undefined : Number(e.target.value);
-            draft.scoreAssignedIdx[a] = idx;
-            draft.scores[a] = idx == null ? undefined : activeScorePool()[idx];
+      for (const ability of ABILS) {
+        const field = dialog.querySelector(`[name="score-${ability}"]`);
+        if (draft.scoreMethod === "manual") {
+          field.oninput = () => { draft.scores[ability] = field.value === "" ? undefined : field.valueAsNumber; };
+        } else {
+          field.onchange = () => {
+            const index = field.value === "" ? undefined : Number(field.value);
+            draft.scoreAssignedIdx[ability] = index;
+            draft.scores[ability] = index == null ? undefined : activeScorePool()[index];
             render();
-          }),
-      );
+          };
+        }
+      }
     } else if (name === "race") {
       dialog.querySelectorAll('[name="race"]').forEach((r) => (r.onchange = () => { draft.raceIdx = Number(r.value); draft.raceChoicePicks = []; draft.raceFeatureChoicePicks = {}; render(); }));
       dialog.querySelectorAll('[name^="racechoice-"]').forEach((s) => (s.onchange = (e) => { draft.raceChoicePicks[Number(s.name.split("-")[1])] = e.target.value; }));
@@ -929,6 +938,12 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     if (name === "basics") {
       if (!draft.name.trim()) return "Give your character a name.";
       if (viewer.isAdmin && !draft.player) return "Choose which player this character belongs to.";
+      if (draft.scoreMethod === "manual") {
+        return ABILS.every(ability => {
+          const score = draft.scores[ability];
+          return Number.isInteger(score) && score >= 1 && score <= 30;
+        }) ? undefined : "Enter a whole number from 1 to 30 for each ability score.";
+      }
       if (draft.scoreMethod === "roll" && draft.rolledScores.length !== 6) return "Roll your ability scores first.";
       const usedIdx = ABILS.map((a) => draft.scoreAssignedIdx[a]).filter((i) => i != null);
       if (usedIdx.length !== 6 || new Set(usedIdx).size !== 6) return `Assign all six ${draft.scoreMethod === "roll" ? "rolled" : "standard-array"} scores, each to a different ability.`;
