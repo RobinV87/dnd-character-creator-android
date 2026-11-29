@@ -504,3 +504,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   background: currentColor;
   box-shadow: 0 0 6px currentColor;
 }
+
+.home-support {
+  margin-top: 16px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.home-support a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.home-support a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

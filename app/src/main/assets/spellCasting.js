@@ -25,7 +25,7 @@ export function showSpellbook(root, inventory, change, browse, state) {
     ${shown.map(({spell, index}) => {
       const level = Number(spell.level);
       const eligible = slots.map((slot, index) => ({slot, index})).filter(({slot}) =>
-        level > 0 && slot.level >= level && (slot.used ?? 0) < slot.max);
+        !spell.ritualOnly && level > 0 && slot.level >= level && (slot.used ?? 0) < slot.max);
       const castOptions = [
         ...(level === 0 ? ['<option value="cantrip">Cantrip · no slot</option>'] : []),
         ...eligible.map(({slot, index}) => `<option value="${index}">Level ${slot.level} ${slot.regainOnShortRest ? 'pact ' : ''}slot${slot.level > level ? ' · upcast' : ''}</option>`),
@@ -92,7 +92,7 @@ export function showSpellbook(root, inventory, change, browse, state) {
         else {
           const slot = inventory.spellSlots?.[slotIndex];
           const used = Number(slot?.used ?? 0);
-          if (!slot || slot.level < Number(spell.level) || used >= slot.max) throw Error('That spell slot is unavailable.');
+          if (spell.ritualOnly || !slot || slot.level < Number(spell.level) || used >= slot.max) throw Error('That spell slot is unavailable.');
           slot.used = used + 1;
           spend = { kind: 'slot', index: slotIndex, used: slot.used };
           method = `level ${slot.level} ${slot.regainOnShortRest ? 'pact ' : ''}slot`;

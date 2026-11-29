@@ -1,3 +1,4 @@
+import { investigatorRitual, investigatorRitualLevel, warmageCantrips } from './classSpells.js';
 import { classSaves, cohortRules, effectiveSaves } from './classRules.js';
 import { spellDescription } from './spellPreview.js';
 // A guided character creator — Phase 2 added leveling (subclasses, ASI,
@@ -99,9 +100,13 @@ const CANTRIPS_KNOWN = {
   Sorcerer:  [4,4,4,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6],
   Wizard:    [3,3,3,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5],
   Warlock:   [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4],
+  Necromancer: [4,4,4,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6],
+  Witch:      [4,4,4,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6],
   Artificer: [2,2,2,2,2,2,2,2,2,3,3,3,3,4,4,4,4,4,4,4],
 };
 const SPELLS_KNOWN = {
+  Necromancer: [2,3,4,5,6,7,8,9,10,11,12,12,13,13,14,14,15,15,15,15],
+  Witch:       [2,3,4,5,6,7,8,9,10,11,12,12,13,13,14,14,15,15,15,15],
   Bard:     [4,5,6,7,8,9,10,11,12,14,15,15,16,18,19,19,20,22,22,22],
   Sorcerer: [2,3,4,5,6,7,8,9,10,11,12,12,13,13,14,14,15,15,15,15],
   Warlock:  [2,3,4,5,6,7,8,9,10,10,11,11,12,12,13,13,14,14,15,15],
@@ -126,7 +131,7 @@ function soloSlotTable(ce) {
   return null;
 }
 export function characterSpellSlots(entries) {
-  const casters = entries.filter(ce => ce.classData.spellcasting !== "none");
+  const casters = entries.filter(ce => !["none", "ritual"].includes(ce.classData.spellcasting));
   const nonPact = casters.filter((ce) => ce.classData.spellcasting !== "pact");
   const pactCe = casters.find((ce) => ce.classData.spellcasting === "pact");
   const slots = [];
@@ -182,6 +187,8 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     asiPicks: {}, // { [level]: { mode: "asi"|"feat", a1, a2, featIdx } }
     cantripPicks: [],
     spellPicks: [],
+    startingRituals: [],
+    learnedRituals: [],
   });
 
   const draft = {
@@ -200,7 +207,10 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     equipmentPicks: {},
   };
   const resume = !randomMode && viewer.loadDraft?.();
-  if (resume?.draft) Object.assign(draft, resume.draft);
+  if (resume?.draft) {
+    Object.assign(draft, resume.draft);
+    draft.classes = draft.classes.map(entry => ({ ...newClassEntry(), ...entry }));
+  }
   let step = Math.max(0, Math.min(STEPS().length - 1, resume?.step ?? 0));
   const dialog = getDialog();
 
@@ -393,6 +403,8 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
   // some levels, so this must stay separate from that pooling logic.
   function casterInfo(ce) {
     const name = ce.classData.name, kind = ce.classData.spellcasting, lvl = ce.entry.level;
+    if (kind === "ritual") return { kind, cantripCount: 0, spellCount: 0 };
+    if (name === "Warmage") return { kind, cantripCount: warmageCantrips(lvl), spellCount: 0 };
     if (kind === "none") return null;
     const li = Math.min(lvl, 20) - 1;
     let maxSlotLevel = 0;
@@ -417,16 +429,23 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     return { kind, maxSlotLevel, cantripCount, spellCount, mode };
   }
   function casterEntries() {
-    return classEntries().filter((ce) => ce.classData.spellcasting !== "none");
+    return classEntries().filter((ce) => {
+      const info = casterInfo(ce);
+      return info && (info.kind === "ritual" || info.cantripCount || info.spellCount);
+    });
   }
   function finalSpellPicks() {
     // { name, level, ... } records for every chosen cantrip/spell, deduped
     // by name (two casters could otherwise pick the same spell twice).
     const byName = new Map();
     for (const ce of classEntries()) {
-      for (const name of [...ce.entry.cantripPicks, ...ce.entry.spellPicks]) {
+      for (const name of ce.classData.spellcasting === "ritual" ? [] : [...ce.entry.cantripPicks, ...ce.entry.spellPicks]) {
         const rec = spellLibrary.find((s) => s.name === name);
         if (rec) byName.set(rec.name, rec);
+      }
+      for (const name of [...ce.entry.startingRituals, ...ce.entry.learnedRituals]) {
+        const rec = spellLibrary.find(spell => spell.name === name);
+        if (rec && !byName.has(name)) byName.set(name, { ...rec, ritual: true, ritualOnly: true });
       }
       // Foundry's exact subclass advancement grants are stored separately
       // from selectable class spell lists. Add them automatically once the
@@ -690,11 +709,22 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
         .join("")}</div><p class="muted" data-spell-count="${name}" aria-live="polite">Chosen ${picks.length} / ${cap}.</p>`;
     const picker = (predicate, picks, name, cap) => {
       const filtered = eligible(predicate);
-      const unknown = unclassified(predicate);
+      const unknown = ["Warmage", "Witch", "Necromancer"].includes(ce.classData.name) ? [] : unclassified(predicate);
       return checklist(filtered, picks, name, cap) + (unknown.length
         ? `<details class="spacer"><summary class="muted">${unknown.length} unclassified Valda spell${unknown.length === 1 ? "" : "s"} (optional)</summary><p class="muted">These imported spells have no source class-list metadata, so they are not included in the SRD class filter.</p>${checklist(unknown, picks, name, cap)}</details>`
         : "");
     };
+    if (info.kind === "ritual") {
+      const level = ce.entry.level;
+      const starting = spellLibrary.filter(spell => investigatorRitual(spell, 1, true));
+      const learned = spellLibrary.filter(spell => investigatorRitual(spell, level));
+      return `<div class="panel spacer"><h3>Investigator grimoire</h3>
+        <p class="muted">Grimoire spells are cast as rituals without spell slots.</p>
+        <h4>Starting rituals (choose 4)</h4>
+        ${checklist(starting, ce.entry.startingRituals, `starting-ritual-${ce.idx}`, 4)}
+        ${level > 1 ? `<h4>Additional Investigator rituals (choose ${level - 1}, up to level ${investigatorRitualLevel(level)})</h4>
+          ${checklist(learned, ce.entry.learnedRituals, `learned-ritual-${ce.idx}`, level - 1)}` : ''}</div>`;
+    }
     return `<div class="panel spacer"><h3>${esc(ce.classData.name)} (level ${ce.entry.level}) — ${info.mode === "prepared" ? "prepared spells" : "spells known"}</h3>${
       info.cantripCount ? `<h4>Cantrips (choose ${info.cantripCount})</h4>${picker((s) => s.level === 0, ce.entry.cantripPicks, `cantrip-${ce.idx}`, info.cantripCount)}` : ""
     }${info.spellCount ? `<h4 class="spacer">${info.mode === "prepared" ? "Prepared" : "Known"} spells, level 1–${info.maxSlotLevel} (choose ${info.spellCount})</h4>${picker((s) => s.level >= 1 && s.level <= info.maxSlotLevel, ce.entry.spellPicks, `spell-${ce.idx}`, info.spellCount)}` : ""}</div>`;
@@ -902,6 +932,10 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     } else if (name === "spells") {
       casterEntries().forEach((ce) => {
         const info = casterInfo(ce);
+        if (info.kind === "ritual") {
+          bindSpellChecklist(`starting-ritual-${ce.idx}`, 4, ce.entry.startingRituals);
+          bindSpellChecklist(`learned-ritual-${ce.idx}`, ce.entry.level - 1, ce.entry.learnedRituals);
+        }
         if (info.cantripCount) bindSpellChecklist(`cantrip-${ce.idx}`, info.cantripCount, ce.entry.cantripPicks);
         if (info.spellCount) bindSpellChecklist(`spell-${ce.idx}`, info.spellCount, ce.entry.spellPicks);
       });
@@ -982,6 +1016,19 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     } else if (name === "spells") {
       for (const ce of casterEntries()) {
         const info = casterInfo(ce);
+        if (info.kind === "ritual") {
+          const { startingRituals, learnedRituals, level } = ce.entry;
+          if (startingRituals.length !== 4 || learnedRituals.length !== level - 1) return "Fill all Investigator grimoire choices.";
+          if (new Set([...startingRituals, ...learnedRituals]).size !== level + 3) return "Choose different rituals for each grimoire slot.";
+          if (!startingRituals.every(name => spellLibrary.some(spell => spell.name === name && investigatorRitual(spell, 1, true)))) {
+            return "Choose four eligible starting rituals.";
+          }
+          const eligible = learnedRituals.map(name => spellLibrary.find(spell => spell.name === name))
+            .sort((a, b) => (a?.level ?? 0) - (b?.level ?? 0));
+          if (eligible.some((spell, index) => !investigatorRitual(spell, index + 2))) {
+            return "Choose some lower-level rituals for the Investigator levels you already passed.";
+          }
+        }
         if (info.cantripCount && ce.entry.cantripPicks.length !== info.cantripCount) return `Choose ${info.cantripCount} cantrips for ${ce.classData.name}.`;
         if (info.spellCount && ce.entry.spellPicks.length !== info.spellCount) return `Choose ${info.spellCount} ${info.mode === "prepared" ? "prepared spells" : "spells known"} for ${ce.classData.name}.`;
       }
@@ -1152,7 +1199,17 @@ export async function openCharacterCreator(viewer, randomMode, requestedLevel) {
     }
 
     const caster = casterInfo(ce);
-    if (caster) {
+    if (caster?.kind === "ritual") {
+      entry.startingRituals = shuffled(spellLibrary.filter(spell => investigatorRitual(spell, 1, true)))
+        .slice(0, 4).map(spell => spell.name);
+      const picked = new Set(entry.startingRituals);
+      for (let level = 2; level <= entry.level; level++) {
+        const spell = shuffled(spellLibrary.filter(spell => !picked.has(spell.name) && investigatorRitual(spell, level)))[0];
+        if (!spell) break;
+        entry.learnedRituals.push(spell.name);
+        picked.add(spell.name);
+      }
+    } else if (caster) {
       function chooseSpells(matchesLevel, count) {
         const candidates = spellLibrary.filter(matchesLevel);
         const classList = shuffled(candidates.filter(spell => spell.classes?.includes(cls.name)));

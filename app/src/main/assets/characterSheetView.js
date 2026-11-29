@@ -282,7 +282,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
     const classField = form.elements.classIndex;
     const choicesRoot = form.querySelector('#advance-choices');
     function showChoices(subclassName = '') {
-      const choice = levelChoices(classes[Number(classField.value)], subclassName);
+      const choice = levelChoices(classes[Number(classField.value)], subclassName, rules.spells, read().inventory.spells);
       choicesRoot.innerHTML = `
         ${choice.subclasses.length ? `<label>Subclass<select name="subclass" required>${emptyOption}
           ${options(choice.subclasses.map(subclass => subclass.name))}</select></label>` : ''}

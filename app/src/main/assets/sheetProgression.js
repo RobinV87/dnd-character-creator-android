@@ -1,3 +1,4 @@
+import { investigatorRitual, warmageCantrips } from './classSpells.js';
 import { characterSpellSlots } from './characterCreator.js';
 
 export const abilities = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
@@ -31,16 +32,25 @@ export function hitDice(record, rules) {
   }));
 }
 
-export function levelChoices(selected, subclassName) {
+export function levelChoices(selected, subclassName, spells = [], known = []) {
   const { entry, classData } = selected;
   const level = Number(entry.level) + 1;
   const subclasses = !entry.subclass && level >= classData.subclassLevel && classData.subclassLevel
     ? classData.subclasses : [];
   const subclass = classData.subclasses.find(option => option.name === (entry.subclass || subclassName));
+  const knownNames = new Set(known.map(spell => spell.name));
+  const spellChoices = [];
+  if (classData.identifier === 'investigator') {
+    const options = spells.filter(spell => !knownNames.has(spell.name) && investigatorRitual(spell, level));
+    if (options.length) spellChoices.push({ label: 'Learn an Investigator ritual', options, ritualOnly: true });
+  } else if (classData.identifier === 'warmage' && warmageCantrips(level) > warmageCantrips(level - 1)) {
+    const options = spells.filter(spell => !knownNames.has(spell.name) && spell.level === 0 && spell.classes?.includes('Warmage'));
+    if (options.length) spellChoices.push({ label: 'Learn a Warmage cantrip', options, ritualOnly: false });
+  }
   return {
     level, subclasses, subclass,
     features: [...classData.featuresByLevel?.[level] ?? [], ...subclass?.featuresByLevel?.[level] ?? []],
-    choices: [...classData.choicesByLevel?.[level] ?? [], ...subclass?.choicesByLevel?.[level] ?? []],
+    choices: [...classData.choicesByLevel?.[level] ?? [], ...subclass?.choicesByLevel?.[level] ?? [], ...spellChoices],
     improvement: classData.asiLevels?.includes(level) ?? false
   };
 }
@@ -52,11 +62,15 @@ export function advanceCharacter(record, rules, classIndex, selections, hp) {
   const selected = classes[classIndex];
   if (oldLevel >= 20 || !selected) throw Error('This character cannot advance another level.');
   if (character.progression?.classes?.length > classes.length) throw Error('Some classes do not have bundled progression data.');
-  const { level, subclasses, subclass, features, choices, improvement } = levelChoices(selected, selections.subclass);
+  const { level, subclasses, subclass, features, choices, improvement } = levelChoices(selected, selections.subclass, rules.spells, inventory.spells);
   if (subclasses.length && !subclass) throw Error('Choose a subclass.');
+  const learned = [];
   const chosen = choices.map((choice, index) => {
     const picked = choice.options.find(option => option.name === selections.features[index]);
     if (!picked) throw Error(`Choose an option for ${choice.label}.`);
+    if (choice.ritualOnly !== undefined) {
+      learned.push(choice.ritualOnly ? { ...picked, ritual: true, ritualOnly: true } : { ...picked });
+    }
     return picked.name;
   });
   const stats = { ...(character.sheet?.stats ?? character.stats ?? {}) };
@@ -102,6 +116,7 @@ export function advanceCharacter(record, rules, classIndex, selections, hp) {
       && (slot.regainOnShortRest || Number(old.level) === slot.level));
     return { ...slot, used: Math.min(slot.max, Number(previous?.used) || 0) };
   });
+  if (learned.length) (inventory.spells ??= []).push(...learned);
   const spellNames = new Set((inventory.spells ?? []).map(spell => spell.name));
   for (const spell of rules.spells) {
     if (!spellNames.has(spell.name) && (spell.grantedBy ?? []).some(grant =>

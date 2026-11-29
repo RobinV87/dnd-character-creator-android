@@ -14,6 +14,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.JavascriptInterface;
 import android.content.Intent;
+import android.content.ActivityNotFoundException;
+import android.widget.Toast;
 import java.io.IOException;
 
 public class MainActivity extends Activity {
@@ -52,7 +54,20 @@ public class MainActivity extends Activity {
     String type = path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".json") ? "application/json" : path.endsWith(".webp") ? "image/webp" : "text/html";
     try { return new WebResourceResponse(type, "UTF-8", getAssets().open(path.substring(1))); } catch (IOException e) { return new WebResourceResponse("text/plain", "UTF-8", null); }
    }
-   @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return !isAppUrl(request.getUrl()); }
+   @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+    Uri url = request.getUrl();
+    if (isAppUrl(url)) return false;
+    if (request.isForMainFrame() && request.hasGesture()
+        && "https".equals(url.getScheme()) && "www.paypal.com".equals(url.getHost())
+        && url.getPort() == -1 && "/donate/".equals(url.getPath())) {
+     try {
+      startActivity(new Intent(Intent.ACTION_VIEW, url));
+     } catch (ActivityNotFoundException error) {
+      Toast.makeText(MainActivity.this, "No app is available to open PayPal.", Toast.LENGTH_SHORT).show();
+     }
+    }
+    return true;
+   }
   });
   setContentView(content);
   ViewCompat.requestApplyInsets(content);
