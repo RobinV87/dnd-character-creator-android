@@ -27,7 +27,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: 0 12px;
   min-height: 60px;
   padding: 4px 16px;
@@ -505,15 +504,21 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   box-shadow: 0 0 6px currentColor;
 }
 
-.home-support {
-  margin-top: 16px;
-  padding-top: 4px;
-  border-top: 1px solid var(--line);
+.app-bar-actions {
+  display: grid;
+  justify-items: end;
+  flex: none;
 }
 
-.home-support a {
+.app-bar-actions > .text-button {
+  padding-inline: 4px;
+  font-size: .8rem;
+}
+
+.app-bar-actions a {
   display: inline-flex;
   align-items: center;
   text-decoration: none;
 }
-.home-support a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.app-bar-actions a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
