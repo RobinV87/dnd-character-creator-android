@@ -1,3 +1,5 @@
+import { recordCombat } from './combatPlay.js';
+
 const rechargeLabels = { short: 'Short or long rest', long: 'Long rest', manual: 'Manual' };
 const dicePattern = /^([1-9]\d?)d(4|6|8|10|12|20|100)([+-]\d{1,3})?$/;
 const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -110,6 +112,8 @@ export function showCombatResources(root, resources, change, report, roll) {
           resource.canUndo = true;
         }
         result = resource.dice ? `${resource.name}: ${rollDice(resource.dice, roll)}` : `${resource.name} used.`;
+        recordCombat(row.inventory, result + (resource.max === null ? '' : ' · 1 use spent'),
+          resource.max === null ? null : { kind: 'resource', resourceId: resource.id });
       });
       if (saved) report(result);
     };
@@ -119,6 +123,8 @@ export function showCombatResources(root, resources, change, report, roll) {
       if (resource.canUndo) {
         resource.remaining++;
         resource.canUndo = false;
+        if (row.inventory.undoSpend?.resourceId === resource.id) delete row.inventory.undoSpend;
+        recordCombat(row.inventory, `Undid use of ${resource.name}.`);
       }
     });
     card.querySelector('[data-edit]').onsubmit = event => {
@@ -126,11 +132,13 @@ export function showCombatResources(root, resources, change, report, roll) {
       change(row => {
         const resource = locate(row);
         Object.assign(resource, fromForm(event.currentTarget, resource));
+        if (row.inventory.undoSpend?.resourceId === id) delete row.inventory.undoSpend;
       });
     };
     card.querySelector('[data-remove]').onclick = () => {
       if (confirm(`Remove ${name}?`)) change(row => {
         row.inventory.combatResources = row.inventory.combatResources.filter(entry => entry.id !== id);
+        if (row.inventory.undoSpend?.resourceId === id) delete row.inventory.undoSpend;
       });
     };
   }

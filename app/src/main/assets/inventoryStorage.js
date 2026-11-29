@@ -1,3 +1,5 @@
+import { showLoadouts } from './equipmentLoadouts.js';
+
 const person = '';
 const bagDefaults = {
   'backpack': { capacity: 30, weight: 5 },
@@ -38,6 +40,7 @@ function registerBag(inventory, item, capacity, preset) {
     item.quantity--;
     item.bagAutoDisabled = true;
     item = { ...item, quantity: 1 };
+    delete item.loadoutId;
     inventory.items.push(item);
   }
   delete item.bagAutoDisabled;
@@ -154,6 +157,7 @@ function moveItem(inventory, index, destination, quantity) {
   if (quantity === quantityOf(item)) view.items[index] = moved;
   else {
     item.quantity -= quantity;
+    delete moved.loadoutId;
     view.items.push(moved);
   }
   registerKnownBags(inventory);
@@ -232,7 +236,9 @@ export function showInventory(body, record, change, openCatalog, state) {
       ${onPerson ? `<form id="inventory-place">
         <label>Body placement<select name="placement">${placements.map((placement, i) =>
           option(i ? placement : '', placement, item.placement ?? '')).join('')}</select></label>
-        <button>Set placement</button></form>` : ''}
+        <button>Set placement</button></form>
+        <form id="inventory-ac"><label>AC bonus when equipped<input name="ac" type="number" min="-20" max="20"
+          value="${escape(item.equipmentAcBonus ?? 0)}" required></label><button>Save AC bonus</button></form>` : ''}
       ${!bag && view.byId.get(location)?.kind !== 'bag' ? `<form id="inventory-bag"><label>Bag capacity in lb (optional)
         <input name="capacity" type="number" min="0" step="any" value="${escape(preset?.capacity ?? '')}"></label>
         <button>Use as a bag</button></form>` : ''}
@@ -271,6 +277,9 @@ export function showInventory(body, record, change, openCatalog, state) {
     });
     bindForm('#inventory-place', data => change(row => {
       row.inventory.items[index].placement = data.get('placement');
+    }));
+    bindForm('#inventory-ac', data => change(row => {
+      row.inventory.items[index].equipmentAcBonus = Number(data.get('ac'));
     }));
     bindForm('#inventory-bag', data => change(row => {
       const capacity = data.get('capacity');
@@ -311,7 +320,8 @@ export function showInventory(body, record, change, openCatalog, state) {
       ${undo ? `<div class="inventory-undo" role="status"><span>${escape(undo.label)}</span><button type="button" id="inventory-undo">Undo</button></div>` : ''}
       ${coins ? `<p class="muted inventory-coins">${coins}</p>` : ''}
     </div>
-    <div id="inventory-groups"></div>`;
+    <div id="inventory-loadouts"></div><div id="inventory-groups"></div>`;
+    showLoadouts(body.querySelector('#inventory-loadouts'), inventory, change, state);
     bindClick('#sheet-browse', () => openCatalog(person));
     bindClick('#inventory-undo', () => {
       if (change(row => {

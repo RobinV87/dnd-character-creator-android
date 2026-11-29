@@ -1,3 +1,6 @@
+import { armorEffects, combatRoll, endConcentration, recordCombat, showActiveEffects, showCombatHistory } from './combatPlay.js';
+import { assignEquipmentId, availableAttacks, equippedArmorBonus } from './equipmentLoadouts.js';
+import { showSpellbook } from './spellCasting.js';
 import { showBusinesses } from './businessManager.js';
 import { spellDescription } from './spellPreview.js';
 import { rechargeCombatResources, showCombatResources } from './combatResources.js';
@@ -53,7 +56,9 @@ export function openCharacterSheet(dialog, read, update, rules) {
   const inventoryState = { expanded: new Set(), query: '', undo: null };
   const expandedSidekicks = new Set();
   const businessState = { shop: null, stock: null };
-  const sections = ['Overview', 'Combat', 'Sidekicks', 'Inventory', 'Spellbook', 'Business', 'Journal'];
+  const spellbookState = { prepared: false, open: null };
+  let rollMode = 'normal';
+  const sections = ['Overview', 'Combat', 'Sidekicks', 'Inventory', 'Spellbook', 'History', 'Business', 'Journal'];
   dialog.innerHTML = `
     <header><button type="button" id="sheet-close" aria-label="Close character sheet">←</button>
       <div><h2 id="sheet-title"></h2><p class="muted sheet-subtitle"></p></div></header>
@@ -231,6 +236,10 @@ export function openCharacterSheet(dialog, read, update, rules) {
   const options = values => values.map(value => `<option value="${escape(value)}">${escape(value)}</option>`).join('');
   const emptyOption = '<option value="">Choose…</option>';
 
+  function showRoll(result) {
+    if (change(row => recordCombat(row.inventory, result))) status.textContent = result;
+  }
+
   function bindAdvancement(classes) {
     const form = body.querySelector('#sheet-advance');
     if (!form) return;
@@ -305,6 +314,7 @@ export function openCharacterSheet(dialog, read, update, rules) {
           <label>Background<input name="background" maxlength="100" value="${escape(profile.background)}"></label>
           <label>Speed (ft)<input name="speed" type="number" min="0" value="${escape(profile.speed)}"></label>
           <label>Armor class (optional)<input name="ac" type="number" min="0" max="99" value="${escape(profile.ac)}"></label>
+          <p class="muted">Enter base AC before equipment bonuses and active effects.</p>
           <label>Maximum HP<input name="hpMax" type="number" min="1" value="${hp.max || ''}"></label>
           <div class="sheet-stats">${abilities.map(ability => `<label>${ability}<input name="${ability}" type="number" min="1" max="30" value="${escape(profile.stats?.[ability])}"></label>`).join('')}</div>
           <button>Save changes</button></form>
@@ -322,11 +332,8 @@ export function openCharacterSheet(dialog, read, update, rules) {
             `<option value="${index}">${escape(entry.name)} → ${Number(entry.level) + 1}</option>`).join('')}</select></label>
           <div id="advance-choices"></div><button>Apply level-up</button></form></details>` : ''}`;
       body.querySelectorAll('[data-roll]').forEach(button => {
-        button.onclick = () => {
-          const roll = 1 + Math.floor(Math.random() * 20);
-          const bonus = Number(button.dataset.modifier);
-          status.textContent = `${button.dataset.roll}: ${roll + bonus} (d20: ${roll}, modifier: ${signed(bonus)})`;
-        };
+        button.onclick = () => showRoll(combatRoll(record.inventory, button.dataset.roll, 'check',
+          Number(button.dataset.modifier), rollMode, roll).text);
       });
       submit('#sheet-xp', data => change(row => { row.character.xp = integer(data.get('xp')); }));
       submit('#sheet-edit', data => change(row => {
@@ -355,25 +362,42 @@ export function openCharacterSheet(dialog, read, update, rules) {
       const initiative = modifier(Number(profile.stats?.DEX) || 10);
       const casters = classes.filter(({classData}) => classData.spellAbility);
       const attacks = record.inventory.attacks ?? [];
+      const readyAttacks = new Set(availableAttacks(record.inventory));
+      const carriedItems = (record.inventory.items ?? []).map((item, index) => ({item, index})).filter(({item}) => !item.locationId);
+      const gear = equippedArmorBonus(record.inventory), effects = armorEffects(record.inventory);
+      const manualAc = profile.ac !== '' && profile.ac != null ? Number(profile.ac) : NaN;
+      const baseAc = Number.isFinite(manualAc) ? manualAc : profile.stats?.DEX != null ? 10 + initiative : null;
+      const armor = baseAc === null ? '—' : baseAc + gear + effects;
       body.innerHTML = `
         <div class="sheet-stats">
-          <div>Armor class<strong>${escape(profile.ac || (profile.stats?.DEX != null ? 10 + initiative : '—'))}</strong><small>${profile.ac ? 'Set on sheet' : 'Unarmored baseline'}</small></div>
+          <div>Armor class<strong>${armor}</strong><small>${[baseAc == null ? 'Set base AC in Overview' : `Base ${baseAc}`, gear ? `Gear ${signed(gear)}` : '', effects ? `Effects ${signed(effects)}` : ''].filter(Boolean).join(' · ')}</small></div>
           <button type="button" id="sheet-initiative">Initiative<strong>${signed(initiative)}</strong></button>
           <div>Proficiency<strong>${signed(bonus)}</strong></div>
         </div>
-        ${casters.map(({classData}) => {
+        ${casters.map(({classData}, index) => {
           const ability = classData.spellAbility.toUpperCase();
           const attack = bonus + modifier(Number(profile.stats?.[ability]) || 10);
-          return `<p>${escape(classData.name)} · Spell attack ${signed(attack)} · Save DC ${8 + attack}</p>`;
+          return `<p>${escape(classData.name)} · Spell attack ${signed(attack)} · Save DC ${8 + attack}</p>
+            <button type="button" data-spell-attack="${index}" data-bonus="${attack}">Roll ${escape(classData.name)} spell attack</button>`;
         }).join('')}
+        <div class="sheet-actions">
+          <button type="button" id="combat-cast">Cast a spell</button><button type="button" id="combat-history">Roll &amp; action history</button>
+        </div>
+        <label>Roll mode<select id="combat-roll-mode">${['normal', 'advantage', 'disadvantage'].map(mode =>
+          `<option value="${mode}"${rollMode === mode ? ' selected' : ''}>${mode}</option>`).join('')}</select></label>
+        <form id="combat-saving-throw"><label>Saving throw<select name="ability">${options(abilities)}</select></label>
+          <button>Roll save</button></form>
+        <section id="combat-effects"></section>
         <section id="combat-resources"></section>
         <h3>Weapon attacks</h3>
         ${attacks.map((attack, index) => `<article><strong>${escape(attack.name)}</strong>
-          <button type="button" data-attack="${index}">Roll attack</button>
+          <button type="button" data-attack="${index}"${readyAttacks.has(attack) ? '' : ' disabled'}>${readyAttacks.has(attack) ? 'Roll attack' : 'Weapon unequipped'}</button>
           <button type="button" data-remove-attack="${index}">Remove</button></article>`).join('')}
         <details><summary>Set up a weapon attack</summary><form id="sheet-attack">
           <label>Attack name<input name="name" required maxlength="80"></label>
           <label>Ability<select name="ability">${options(abilities)}</select></label>
+          <label>Linked equipment (optional)<select name="equipment"><option value="">Always available</option>
+            ${carriedItems.map(({item, index}) => `<option value="${index}">${escape(item.name)}</option>`).join('')}</select></label>
           <label>Damage dice<input name="damage" required pattern="[1-9][0-9]?d(4|6|8|10|12|20)" placeholder="1d8"></label>
           <label><input name="proficient" type="checkbox" checked> Add proficiency to attack</label>
           <button>Add attack</button></form></details>
@@ -399,30 +423,53 @@ export function openCharacterSheet(dialog, read, update, rules) {
           <button type="button" data-slot="${index}" data-delta="1" ${integer(slot.used) >= slot.max ? 'disabled' : ''}>Use</button>
           <button type="button" data-slot="${index}" data-delta="-1" ${!integer(slot.used) ? 'disabled' : ''}>Restore</button>
         </div>`).join('')}` : ''}`;
+      showActiveEffects(body.querySelector('#combat-effects'), record.inventory, change);
+      body.querySelector('#combat-cast').onclick = () => nav.querySelector('[data-section="Spellbook"]').click();
+      body.querySelector('#combat-history').onclick = () => nav.querySelector('[data-section="History"]').click();
+      body.querySelector('#combat-roll-mode').onchange = event => { rollMode = event.target.value; };
+      for (const button of body.querySelectorAll('[data-spell-attack]')) {
+        button.onclick = () => {
+          const name = casters[Number(button.dataset.spellAttack)].classData.name;
+          showRoll(combatRoll(record.inventory, `${name} spell attack`, 'attack', Number(button.dataset.bonus), rollMode, roll).text);
+        };
+      }
+      submit('#combat-saving-throw', data => {
+        const ability = data.get('ability');
+        const trained = (profile.saveProficiencies ?? []).some(save => String(save).toUpperCase() === ability);
+        const base = modifier(Number(profile.stats?.[ability]) || 10) + (trained ? bonus : 0);
+        showRoll(combatRoll(record.inventory, `${ability} save`, 'save', base, rollMode, roll).text);
+      });
       showCombatResources(body.querySelector('#combat-resources'), record.inventory.combatResources ?? [],
         change, text => { status.textContent = text; }, roll);
-      submit('#sheet-hp', (data, button) => change(row => {
-        const health = sheetData(row).hp;
-        const amount = integer(data.get('amount'));
-        if (button?.value === 'damage') {
-          health.current = Math.max(0, health.current - Math.max(0, amount - health.temp));
-          health.temp = Math.max(0, health.temp - amount);
-        } else if (button?.value === 'temp') {
-          health.temp = amount;
-        } else if (button?.value === 'heal') {
-          health.current = Math.min(health.max, health.current + amount);
-        }
-        row.inventory.hp = health;
-      }));
-      body.querySelector('#sheet-initiative').onclick = () => {
-        const die = roll(20);
-        status.textContent = `Initiative ${die + initiative} (d20: ${die}, modifier: ${signed(initiative)})`;
-      };
+      submit('#sheet-hp', (data, button) => {
+        let concentrationDc;
+        const saved = change(row => {
+          const health = sheetData(row).hp;
+          const amount = integer(data.get('amount'));
+          if (button?.value === 'damage') {
+            health.current = Math.max(0, health.current - Math.max(0, amount - health.temp));
+            health.temp = Math.max(0, health.temp - amount);
+            if (row.inventory.concentration && amount > 0) {
+              if (health.current === 0) endConcentration(row.inventory);
+              else concentrationDc = Math.max(10, Math.floor(amount / 2));
+            }
+          } else if (button?.value === 'temp') {
+            health.temp = amount;
+          } else if (button?.value === 'heal') {
+            health.current = Math.min(health.max, health.current + amount);
+          }
+          row.inventory.hp = health;
+        });
+        if (saved && concentrationDc) status.textContent = `Concentration check: DC ${concentrationDc} Constitution save.`;
+      });
+      body.querySelector('#sheet-initiative').onclick = () =>
+        showRoll(combatRoll(record.inventory, 'Initiative', 'initiative', initiative, rollMode, roll).text);
       submit('#sheet-attack', data => change(row => {
         const name = data.get('name').trim();
         if (!name) throw Error('Enter an attack name.');
         (row.inventory.attacks ??= []).push({
-          name, ability: data.get('ability'), damage: data.get('damage'), proficient: data.has('proficient')
+          name, ability: data.get('ability'), damage: data.get('damage'), proficient: data.has('proficient'),
+          ...(data.get('equipment') !== '' ? { equipmentId: assignEquipmentId(row.inventory.items[Number(data.get('equipment'))]) } : {})
         });
       }));
       body.querySelectorAll('[data-attack]').forEach(button => {
@@ -431,11 +478,12 @@ export function openCharacterSheet(dialog, read, update, rules) {
           const damage = /^(\d{1,2})d(4|6|8|10|12|20)$/.exec(attack.damage);
           if (!damage) return;
           const mod = modifier(Number(profile.stats?.[attack.ability]) || 10);
-          const die = roll(20);
-          const damageRoll = Array.from({ length: Number(damage[1]) * (die === 20 ? 2 : 1) },
-            () => roll(Number(damage[2]))).reduce((total, value) => total + value, 0);
-          const outcome = die === 20 ? 'Natural 20' : die === 1 ? 'Natural 1' : `d20: ${die}`;
-          status.textContent = `${attack.name}: ${die + mod + (attack.proficient ? bonus : 0)} to hit (${outcome}) · ${Math.max(0, damageRoll + mod)} damage`;
+          const result = combatRoll(record.inventory, attack.name, 'attack', mod + (attack.proficient ? bonus : 0), rollMode, roll);
+          const damageDice = Array.from({ length: Number(damage[1]) * (result.natural === 20 ? 2 : 1) },
+            () => roll(Number(damage[2])));
+          const total = Math.max(0, damageDice.reduce((sum, value) => sum + value, mod));
+          const outcome = result.natural === 20 ? ' · Natural 20' : result.natural === 1 ? ' · Natural 1' : '';
+          showRoll(`${result.text} to hit${outcome} · ${total} damage (${damageDice.join(' + ')}; modifier ${signed(mod)})`);
         };
       });
       body.querySelectorAll('[data-remove-attack]').forEach(button => {
@@ -458,6 +506,8 @@ export function openCharacterSheet(dialog, read, update, rules) {
           row.inventory.hp = { ...health, current: health.current + healed };
           for (const slot of row.inventory.spellSlots ?? []) if (slot.regainOnShortRest) slot.used = 0;
           rechargeCombatResources(row.inventory, 'short');
+          delete row.inventory.undoSpend;
+          recordCombat(row.inventory, `Short rest · recovered ${healed} HP`);
           complete = true;
         });
         if (complete) status.textContent = `Short rest complete. Recovered ${healed} HP.`;
@@ -468,6 +518,9 @@ export function openCharacterSheet(dialog, read, update, rules) {
         for (const slot of row.inventory.spellSlots ?? []) slot.used = 0;
         row.inventory.hitDiceUsed = {};
         rechargeCombatResources(row.inventory, 'long');
+        delete row.inventory.undoSpend;
+        endConcentration(row.inventory);
+        recordCombat(row.inventory, 'Long rest · restored HP, Hit Dice, and rest resources.');
       });
       submit('#sheet-condition', data => change(row => {
         const condition = data.get('condition').trim();
@@ -480,8 +533,13 @@ export function openCharacterSheet(dialog, read, update, rules) {
       });
       body.querySelectorAll('[data-slot]').forEach(button => {
         button.onclick = () => change(row => {
-          const slot = row.inventory.spellSlots[Number(button.dataset.slot)];
-          slot.used = Math.max(0, Math.min(slot.max, integer(slot.used) + Number(button.dataset.delta)));
+          const index = Number(button.dataset.slot);
+          const slot = row.inventory.spellSlots[index];
+          const delta = Number(button.dataset.delta);
+          slot.used = Math.max(0, Math.min(slot.max, integer(slot.used) + delta));
+          delete row.inventory.undoSpend;
+          recordCombat(row.inventory, `${delta > 0 ? 'Spent' : 'Restored'} a level ${slot.level} slot.`,
+            delta > 0 ? { kind: 'slot', index, used: slot.used } : null);
         });
       });
     } else if (section === 'Sidekicks') {
@@ -491,10 +549,9 @@ export function openCharacterSheet(dialog, read, update, rules) {
     } else if (section === 'Inventory') {
       showInventory(body, record, change, destination => openCatalog('item', destination), inventoryState);
     } else if (section === 'Spellbook') {
-      body.innerHTML = `<h3>Known spells</h3><button type="button" id="sheet-browse">Browse spells</button>${spells.map(spell => `<details>
-        <summary>${escape(spell.name)} · ${Number(spell.level) === 0 ? 'Cantrip' : `Level ${escape(spell.level)}`}</summary>
-        ${spellDescription(spell)}</details>`).join('') || '<p>No spells known yet.</p>'}`;
-      body.querySelector('#sheet-browse').onclick = () => openCatalog('spell');
+      showSpellbook(body, record.inventory, change, () => openCatalog('spell'), spellbookState);
+    } else if (section === 'History') {
+      showCombatHistory(body, record.inventory, change);
     } else {
       body.innerHTML = `<h3>Journal</h3><form id="sheet-journal">
         <label>New entry<textarea name="text" maxlength="4000" rows="4" required></textarea></label><button>Add entry</button>

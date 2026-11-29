@@ -1,3 +1,5 @@
+import { validCombatPlay } from './combatPlay.js';
+import { validEquipmentLoadouts } from './equipmentLoadouts.js';
 import { validBusinesses } from './businessManager.js';
 import { validCombatResources } from './combatResources.js';
 import { validSidekicks } from './sidekicks.js';
@@ -42,6 +44,9 @@ export function readCharacterFile(text) {
       throw Error('This character file has invalid inventory data.');
     }
     inventory[key] = entries;
+  }
+  if (!validCombatPlay(inventory) || !validEquipmentLoadouts(inventory)) {
+    throw Error('This character file has invalid combat or equipment data.');
   }
   if (inventory.combatResources != null && !validCombatResources(inventory.combatResources)) {
     throw Error('This character file has invalid combat resources.');

@@ -96,6 +96,7 @@ export function advanceCharacter(record, rules, classIndex, selections, hp) {
   inventory.hp = { ...hp, current, max };
   inventory.hpMax = max;
   const oldSlots = inventory.spellSlots ?? [];
+  delete inventory.undoSpend;
   inventory.spellSlots = characterSpellSlots(classes).map(slot => {
     const previous = oldSlots.find(old => Boolean(old.regainOnShortRest) === slot.regainOnShortRest
       && (slot.regainOnShortRest || Number(old.level) === slot.level));
