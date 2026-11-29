@@ -35,20 +35,35 @@ function saveCharacter(record, randomized) {
  return name;
 }
 
-function openShare(slug) {
- const dialog = document.querySelector('#character-share');
- dialog.querySelector('[data-share="pdf"]').onclick = () => {
-  const record = read()[slug];
-  dialog.close();
-  window.AndroidCharacterFiles.sharePdf(slug, characterPdf(record));
- };
- dialog.querySelector('[data-share="file"]').onclick = () => {
-  const record = read()[slug];
-  dialog.close();
-  window.AndroidCharacterFiles.shareCharacter(slug, characterFile(record));
- };
- dialog.showModal();
+const transferDialog = document.querySelector('#character-transfer');
+const exportDialog = document.querySelector('#character-share');
+const exportPicker = document.querySelector('#export-character-picker');
+
+function openShare() {
+ exportPicker.replaceChildren();
+ for (const [slug, { character }] of Object.entries(read())) {
+  exportPicker.add(new Option(character.name, slug));
+ }
+ if (!exportPicker.length) return;
+ transferDialog.close();
+ exportDialog.showModal();
 }
+
+for (const button of exportDialog.querySelectorAll('[data-share]')) {
+ button.onclick = () => {
+  const slug = exportPicker.value;
+  const record = read()[slug];
+  if (!record) return;
+  exportDialog.close();
+  if (button.dataset.share === 'pdf') window.AndroidCharacterFiles.sharePdf(slug, characterPdf(record));
+  else window.AndroidCharacterFiles.shareCharacter(slug, characterFile(record));
+ };
+}
+
+document.querySelector('#character-export-back').onclick = () => {
+ exportDialog.close();
+ transferDialog.showModal();
+};
 
 const tradeDialog = document.querySelector('#trade-receive');
 const tradeContent = document.querySelector('#trade-receive-content');
@@ -92,7 +107,7 @@ function previewTrade(pkg) {
 
 document.querySelector('#receive-trade').onclick = () => {
  tradeStatus.textContent = '';
- tradeContent.innerHTML = `<form><label>Trade message<textarea name="message" rows="5" maxlength="200024" required></textarea></label>
+ tradeContent.innerHTML = `<form><label>Package message<textarea name="message" rows="5" maxlength="200024" required></textarea></label>
   <button>Preview package</button></form><button type="button" data-pick-trade>Choose package file</button>`;
  tradeContent.querySelector('[data-pick-trade]').onclick = () => window.AndroidCharacterFiles.pickCharacter();
  const form = tradeContent.querySelector('form');
@@ -100,7 +115,7 @@ document.querySelector('#receive-trade').onclick = () => {
   event.preventDefault();
   try {
    const pkg = readTradePackage(form.elements.message.value);
-   if (!pkg) throw Error('Paste the full Character Creator trade message.');
+   if (!pkg) throw Error('Paste the full Character Creator package message.');
    previewTrade(pkg);
   } catch (error) {
    tradeStatus.textContent = error.message;
@@ -150,11 +165,17 @@ window.importCharacterFileFromAndroid = () => {
  window.importCharacterFile(chunks.join(''));
 };
 
-document.querySelector('#import-character').onclick = () => window.AndroidCharacterFiles.pickCharacter();
+document.querySelector('#character-transfer-menu').onclick = () => transferDialog.showModal();
+document.querySelector('#import-character').onclick = () => {
+ transferDialog.close();
+ window.AndroidCharacterFiles.pickCharacter();
+};
+document.querySelector('#export-character').onclick = openShare;
 document.querySelector('#backup-characters').onclick = () => {
  const characters = read();
  if (!Object.keys(characters).length) return;
  if (confirm('This backup includes private journals. Choose where to save or share it.')) {
+  transferDialog.close();
   window.AndroidCharacterFiles.shareCharacter('character-creator-backup', backupFile(characters));
  }
 };
@@ -179,7 +200,9 @@ async function loadSheetRules() {
 function render() {
  const root = document.querySelector('#characters'); root.replaceChildren();
  const all = read();
- document.querySelector('#backup-characters').hidden = !Object.keys(all).length;
+ const hasCharacters = Object.keys(all).length > 0;
+ document.querySelector('#backup-characters').disabled = !hasCharacters;
+ document.querySelector('#export-character').disabled = !hasCharacters;
  if (!Object.keys(all).length) { const empty = document.createElement('p');
   empty.className = 'empty-state';
   empty.textContent = 'Create a character to get started.';
@@ -232,14 +255,42 @@ function render() {
    }
   };
   actions.append(view);
-  const share = document.createElement('button');
-  share.className = 'text-button';
-  share.textContent = 'Share';
-  share.onclick = () => openShare(slug);
-  actions.append(share);
   const del=document.createElement('button'); del.className='text-button'; del.textContent='Delete'; del.onclick=()=>{if(confirm('Delete ' + data.character.name + '?')){const current=read();delete current[slug];write(current);render()}}; actions.append(del); root.append(card);
  }
 }
+const partySearch = document.querySelector('#party-item-search');
+partySearch.oninput = () => {
+ const root = document.querySelector('#party-item-results');
+ root.replaceChildren();
+ const query = partySearch.value.trim().toLowerCase();
+ if (!query) return;
+ for (const row of Object.values(read())) {
+  const inventory = row.inventory;
+  const locations = new Map((inventory.storage ?? []).map(location => [location.id, location]));
+  function path(id) {
+   const parts = [];
+   const seen = new Set();
+   while (id && locations.has(id) && !seen.has(id)) {
+    seen.add(id);
+    parts.unshift(locations.get(id).name);
+    id = (inventory.items ?? []).find(item => item.bagId === id)?.locationId;
+   }
+   return parts.length ? parts.join(' › ') : 'On your person';
+  }
+  const results = [
+   ...(inventory.items ?? []).map(item => ({ name: item.name, place: path(item.locationId), quantity: item.quantity ?? 1 })),
+   ...(inventory.businesses ?? []).flatMap(shop => shop.stock.map(item => ({
+    name: item.name, place: shop.name + ' › Stock', quantity: item.quantity
+   })))
+  ];
+  for (const result of results.filter(item => item.name.toLowerCase().includes(query))) {
+   const line = document.createElement('p');
+   line.textContent = `${row.character.name} › ${result.place} › ${result.name} × ${result.quantity}`;
+   root.append(line);
+  }
+ }
+ if (!root.childElementCount) root.textContent = 'No matching items.';
+};
 const creator = { name: 'Player', isAdmin: false, campaignIds: [], onCreated: render, saveCharacter, loadDraft, saveDraft };
 const randomDialog = document.querySelector('#random-character');
 const levelPicker = randomDialog.querySelector('#random-level');

@@ -50,7 +50,10 @@ public final class CharacterFiles {
 
     void onActivityResult(int request, int result, Intent data) {
         if (request != IMPORT_REQUEST || result != Activity.RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
+        importUri(data.getData());
+    }
+
+    void importUri(Uri uri) {
         new Thread(() -> {
             try (InputStream input = activity.getContentResolver().openInputStream(uri)) {
                 if (input == null) throw new IOException("Could not open the selected file.");

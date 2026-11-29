@@ -48,6 +48,11 @@ export function readCharacterFile(text) {
     }
     inventory[key] = entries;
   }
+  if (inventory.pinnedActions != null && (!Array.isArray(inventory.pinnedActions) ||
+      !inventory.pinnedActions.every(pin => pin && ['check', 'attack', 'spell'].includes(pin.type) &&
+        typeof pin.id === 'string' && pin.id.length > 0 && pin.id.length <= 80))) {
+    throw Error('This character file has invalid pinned actions.');
+  }
   if (!validTradeInventory(inventory)) throw Error('This character file has invalid trade records.');
   if (!validDowntime(inventory.downtime)) throw Error('This character file has invalid downtime records.');
   if (!validCombatPlay(inventory) || !validEquipmentLoadouts(inventory)) {

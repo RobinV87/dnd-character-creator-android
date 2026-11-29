@@ -15,13 +15,16 @@
   <main class="collection">
     <div class="collection-heading">
       <h1>Your characters</h1>
-      <button id="import-character" class="text-button" type="button">Import</button>
+      <button id="character-transfer-menu" class="text-button" type="button">Import / export character</button>
     </div>
     <div class="card-actions">
-      <button id="receive-trade" class="text-button" type="button">Receive trade</button>
-      <button id="backup-characters" class="text-button" type="button" hidden>Back up characters</button>
+      <button id="receive-trade" class="text-button" type="button">Receive package</button>
       <button id="discard-draft" class="text-button" type="button" hidden>Discard draft</button>
     </div>
+    <details class="inventory-location"><summary>Find an item</summary>
+      <label>Search characters and businesses<input id="party-item-search" type="search"></label>
+      <div id="party-item-results"></div>
+    </details>
     <p id="notice" role="status"></p>
     <div id="characters"></div>
   </main>
@@ -39,15 +42,24 @@
     <p>Any bundled species or class, with rolled abilities. Defaults to a random level.</p>
     <form method="dialog"><button type="submit">Cancel</button></form>
   </dialog>
+  <dialog id="character-transfer" class="action-dialog" aria-labelledby="character-transfer-title">
+    <h2 id="character-transfer-title">Import / export character</h2>
+    <button id="import-character" type="button">Import character</button>
+    <button id="export-character" type="button">Export character</button>
+    <button id="backup-characters" type="button">Back up all characters</button>
+    <form method="dialog"><button type="submit">Close</button></form>
+  </dialog>
   <dialog id="character-share" class="action-dialog" aria-labelledby="share-title">
-    <h2 id="share-title">Share character</h2>
+    <h2 id="share-title">Export character</h2>
+    <label for="export-character-picker">Character</label>
+    <select id="export-character-picker"></select>
     <button type="button" data-share="pdf">Share PDF</button>
     <button type="button" data-share="file">Share character file</button>
-    <p>To import, open Character Creator and tap Import. Your private journal stays on this device.</p>
-    <form method="dialog"><button type="submit">Cancel</button></form>
+    <p>To open a character file, choose Import character. Your private journal stays on this device.</p>
+    <button id="character-export-back" type="button">Back</button>
   </dialog>
   <dialog id="trade-receive" class="action-dialog" aria-labelledby="trade-title">
-    <h2 id="trade-title">Receive trade</h2>
+    <h2 id="trade-title">Receive package</h2>
     <div id="trade-receive-content"></div>
     <p id="trade-receive-status" role="status"></p>
     <form method="dialog"><button type="submit">Close</button></form>

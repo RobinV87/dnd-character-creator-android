@@ -57,6 +57,18 @@ public class MainActivity extends Activity {
   setContentView(content);
   ViewCompat.requestApplyInsets(content);
   web.loadUrl("https://app.local/index.html");
+  handleIncoming(getIntent());
+ }
+ @Override protected void onNewIntent(Intent intent) {
+  super.onNewIntent(intent);
+  setIntent(intent);
+  handleIncoming(intent);
+ }
+ private void handleIncoming(Intent intent) {
+  if (intent == null) return;
+  Uri uri = Intent.ACTION_VIEW.equals(intent.getAction()) ? intent.getData()
+      : Intent.ACTION_SEND.equals(intent.getAction()) ? intent.getParcelableExtra(Intent.EXTRA_STREAM) : null;
+  if (uri != null && "content".equals(uri.getScheme())) characterFiles.importUri(uri);
  }
  private static boolean isAppUrl(Uri url) {
   return "https".equals(url.getScheme()) && "app.local".equals(url.getHost())

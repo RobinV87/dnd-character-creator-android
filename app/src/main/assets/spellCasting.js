@@ -8,10 +8,17 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
 export function showSpellbook(root, inventory, change, browse, state) {
   const spells = inventory.spells ?? [];
   const slots = inventory.spellSlots ?? [];
-  const shown = spells.map((spell, index) => ({ spell, index })).filter(({spell}) => !state.prepared || spell.prepared);
+  const shown = spells.map((spell, index) => ({ spell, index })).filter(({spell}) =>
+    (!state.prepared || spell.prepared) &&
+    (!state.ritual || spell.ritual) &&
+    (!state.concentration || spell.concentration === true || /^concentration\b/i.test(spell.duration ?? '')) &&
+    String(spell.name ?? '').toLowerCase().includes((state.query ?? '').trim().toLowerCase()));
   root.innerHTML = `
     <div class="sheet-actions"><button type="button" id="sheet-browse">Browse spells</button>
       <button type="button" id="spell-prepared" aria-pressed="${state.prepared}">Prepared only</button></div>
+    <label>Search known spells<input type="search" id="spell-search" value="${escape(state.query ?? '')}"></label>
+    <div class="sheet-actions"><button type="button" id="spell-ritual" aria-pressed="${Boolean(state.ritual)}">Ritual</button>
+      <button type="button" id="spell-concentration" aria-pressed="${Boolean(state.concentration)}">Concentration</button></div>
     <h3>${state.prepared ? 'Prepared spells' : 'Known spells'}</h3>
     ${inventory.concentration ? `<p>Concentrating on <strong>${escape(inventory.concentration.name)}</strong></p>` : ''}
     ${shown.map(({spell, index}) => {
@@ -34,6 +41,24 @@ export function showSpellbook(root, inventory, change, browse, state) {
       </details>`;
     }).join('') || '<p class="muted">No spells to show.</p>'}`;
   root.querySelector('#sheet-browse').onclick = browse;
+  const search = root.querySelector('#spell-search');
+  search.oninput = () => {
+    const position = search.selectionStart;
+    state.query = search.value;
+    showSpellbook(root, inventory, change, browse, state);
+    const next = root.querySelector('#spell-search');
+    next.focus();
+    next.setSelectionRange(position, position);
+  };
+  for (const key of ['ritual', 'concentration']) {
+    root.querySelector('#spell-' + key).onclick = () => {
+      state[key] = !state[key];
+      showSpellbook(root, inventory, change, browse, state);
+    };
+  }
+  for (const card of root.querySelectorAll('[data-spell-card]')) {
+    card.ontoggle = () => { if (card.isConnected) state.open = card.open ? Number(card.dataset.spellCard) : null; };
+  }
   root.querySelector('#spell-prepared').onclick = () => {
     state.prepared = !state.prepared;
     showSpellbook(root, inventory, change, browse, state);

@@ -331,9 +331,36 @@ export function openCharacterSheet(dialog, read, update, rules) {
     if (section === 'Overview') {
       const xp = xpTrack(record.character.level, record.character.xp);
       const proficiency = 2 + Math.floor((xp.level - 1) / 4);
+      const pins = record.inventory.pinnedActions ?? [];
+      const choices = [
+        ...abilities.map(ability => ({ type: 'check', id: ability, label: ability + ' check' })),
+        ...(record.inventory.attacks ?? []).map((attack, index) => ({ type: 'attack', index, label: attack.name })),
+        ...spells.map((spell, index) => ({ type: 'spell', index, label: spell.name }))
+      ];
+      const resolved = pins.map(pin => {
+        const entries = pin.type === 'attack' ? record.inventory.attacks : pin.type === 'spell' ? spells : [];
+        const index = (entries ?? []).findIndex(entry => entry.pinId === pin.id);
+        const entry = index >= 0 ? entries[index] : null;
+        const name = pin.type === 'check' && abilities.includes(pin.id) ? pin.id + ' check' : entry?.name;
+        return { ...pin, index, name };
+      });
       body.innerHTML = `
         <div class="sheet-hero" aria-hidden="true"></div>
         <p class="muted sheet-background">${escape(profile.background ?? '')}</p>
+        <h3>Pinned actions</h3>
+        ${resolved.map((pin, index) => `<article><div class="sheet-actions">
+          <button type="button" data-run-pin="${index}"${pin.name ? '' : ' disabled'}>${escape(pin.name ?? 'Action unavailable')}${pin.type === 'spell' && pin.name ? ' · Open spell' : ''}</button>
+          <button type="button" data-remove-pin="${index}" aria-label="Unpin ${escape(pin.name ?? 'unavailable action')}">Unpin</button>
+        </div></article>`).join('') || '<p class="muted">Pin a favorite attack, spell, or ability check.</p>'}
+        <form id="pin-action"><label>Action<select name="choice">${choices.map((choice, index) =>
+          `<option value="${index}">${escape(choice.label)} · ${choice.type}</option>`).join('')}</select></label>
+          <button>Pin action</button></form>
+        <h3>Pinned notes</h3>
+        ${(record.inventory.pinnedNotes ?? []).map((note, index) => `<article><p class="sheet-note">${escape(note)}</p>
+          <button type="button" data-unpin-note="${index}">Remove pin</button></article>`).join('')}
+        <details><summary>Pin a rule or note</summary><form id="pin-note">
+          <label>Rule or note<textarea name="text" maxlength="1000" required></textarea></label><button>Pin note</button>
+        </form></details>
         <h3>Ability scores</h3>
         <div class="sheet-stats">${abilities.map(ability => {
           const score = Number(profile.stats?.[ability]);
@@ -369,6 +396,52 @@ export function openCharacterSheet(dialog, read, update, rules) {
         button.onclick = () => showRoll(combatRoll(record.inventory, button.dataset.roll, 'check',
           Number(button.dataset.modifier), rollMode, roll));
       });
+      submit('#pin-action', data => change(({ inventory }) => {
+        const choice = choices[Number(data.get('choice'))];
+        if (!choice) throw Error('Choose an action.');
+        const entries = choice.type === 'attack' ? inventory.attacks : inventory.spells;
+        const entry = choice.type === 'check' ? null : entries?.[choice.index];
+        if (choice.type !== 'check' && !entry) throw Error('That action is no longer available.');
+        const id = entry ? (entry.pinId ||= crypto.randomUUID()) : choice.id;
+        const pins = inventory.pinnedActions ??= [];
+        if (pins.some(pin => pin.type === choice.type && pin.id === id)) throw Error('This action is already pinned.');
+        pins.push({ type: choice.type, id });
+      }));
+      for (const button of body.querySelectorAll('[data-remove-pin]')) {
+        button.onclick = () => change(({ inventory }) => inventory.pinnedActions.splice(Number(button.dataset.removePin), 1));
+      }
+      for (const button of body.querySelectorAll('[data-run-pin]')) {
+        button.onclick = () => {
+          const pin = resolved[Number(button.dataset.runPin)];
+          if (pin.type === 'check') {
+            const score = Number(profile.stats?.[pin.id]);
+            if (!Number.isFinite(score)) { status.textContent = 'Set this ability score first.'; return; }
+            showRoll(combatRoll(read().inventory, pin.id, 'check', modifier(score), rollMode, roll));
+          } else if (pin.type === 'attack') {
+            section = 'Combat';
+            render(true);
+            const attack = body.querySelector(`[data-attack="${pin.index}"]`);
+            if (attack?.disabled) status.textContent = 'Equip the linked weapon to use this attack.';
+            else attack?.click();
+          } else {
+            spellbookState.open = pin.index;
+            spellbookState.query = '';
+            spellbookState.prepared = false;
+            spellbookState.ritual = false;
+            spellbookState.concentration = false;
+            section = 'Spellbook';
+            render(true);
+            body.querySelector(`[data-spell-card="${pin.index}"]`)?.scrollIntoView({ block: 'start' });
+          }
+        };
+      }
+      submit('#pin-note', data => change(({ inventory }) => {
+        const text = data.get('text').trim();
+        if (text) (inventory.pinnedNotes ??= []).push(text);
+      }));
+      for (const button of body.querySelectorAll('[data-unpin-note]')) {
+        button.onclick = () => change(({ inventory }) => inventory.pinnedNotes.splice(Number(button.dataset.unpinNote), 1));
+      }
       submit('#sheet-xp', data => change(row => { row.character.xp = integer(data.get('xp')); }));
       submit('#sheet-edit', data => change(row => {
         const name = data.get('name').trim();
@@ -546,6 +619,11 @@ export function openCharacterSheet(dialog, read, update, rules) {
         button.onclick = () => change(row => row.inventory.attacks.splice(Number(button.dataset.removeAttack), 1));
       });
       submit('#sheet-short-rest', data => {
+        const spentDice = dice.map(die => `${integer(data.get(`d${die.sides}`))}d${die.sides}`).join(', ');
+        const shortResources = (record.inventory.combatResources ?? []).filter(resource =>
+          resource.max !== null && resource.recharge === 'short' && resource.remaining < resource.max).map(resource => resource.name);
+        const shortSlots = slots.filter(slot => slot.regainOnShortRest && slot.used > 0);
+        if (!confirm(`Short rest: spend ${spentDice || 'no Hit Dice'}. Healing is rolled after confirmation. Restore ${shortSlots.length} pact slot groups and ${shortResources.join(', ') || 'no tracked resources'}?`)) return;
         let healed = 0;
         let complete = false;
         change(row => {
@@ -568,7 +646,11 @@ export function openCharacterSheet(dialog, read, update, rules) {
         });
         if (complete) status.textContent = `Short rest complete. Recovered ${healed} HP.`;
       });
-      body.querySelector('#sheet-rest').onclick = () => change(row => {
+      body.querySelector('#sheet-rest').onclick = () => {
+        const resources = (record.inventory.combatResources ?? []).filter(resource =>
+          resource.max !== null && resource.recharge !== 'manual' && resource.remaining < resource.max).map(resource => resource.name);
+        if (!confirm(`Long rest: restore HP to ${hp.max}, all used Hit Dice and spell slots, and ${resources.join(', ') || 'no tracked resources'}. Temporary HP and concentration end. Continue?`)) return;
+        change(row => {
         const health = sheetData(row).hp;
         row.inventory.hp = { ...health, current: health.max, temp: 0 };
         for (const slot of row.inventory.spellSlots ?? []) slot.used = 0;
@@ -577,7 +659,8 @@ export function openCharacterSheet(dialog, read, update, rules) {
         delete row.inventory.undoSpend;
         endConcentration(row.inventory);
         recordCombat(row.inventory, 'Long rest · restored HP, Hit Dice, and rest resources.');
-      });
+        });
+      };
       submit('#sheet-condition', data => change(row => {
         const condition = data.get('condition').trim();
         if (!condition) return;
